@@ -4,49 +4,6 @@ stages:
     - test
     - sanitize
 
-linux:
-    image: registry.videolan.org/libplacebo-ubuntu-focal:20210412100944
-    stage: compile
-    tags:
-        - docker
-        - amd64
-    script:
-        - meson build --buildtype release
-                      --werror
-                      -Dtests=true
-                      -Dshaderc=enabled
-                      -Dglslang=enabled
-        - ninja -C build
-
-static:
-    image: registry.videolan.org/libplacebo-ubuntu-focal:20210412100944
-    stage: compile
-    tags:
-        - docker
-        - amd64
-    script:
-        - meson build --buildtype release
-                      --default-library static
-                      --werror
-                      -Dshaderc=enabled
-                      -Dglslang=enabled
-        - ninja -C build
-
-win32:
-    image: registry.videolan.org/libplacebo-ubuntu-focal:20210412100944
-    stage: compile
-    tags:
-        - docker
-        - amd64
-    script:
-        - meson build --buildtype release
-                      --werror
-                      -Dtests=true
-                      --libdir lib
-                      --cross-file /opt/crossfiles/i686-w64-mingw32.meson
-        - ninja -C build
-        - cd build && meson test -t 5 -v --num-processes=1
-
 win64:
     image: registry.videolan.org/libplacebo-ubuntu-focal:20210412100944
     stage: compile
@@ -54,35 +11,55 @@ win64:
         - docker
         - amd64
     script:
+        # add pkgconfig definition since pkg-config is installed
+        - |
+            cat > mingw64_crossfile << EOF
+            [binaries]
+            c = 'x86_64-w64-mingw32-gcc'
+            cpp = 'x86_64-w64-mingw32-g++'
+            ar = 'x86_64-w64-mingw32-ar'
+            strip = 'x86_64-w64-mingw32-strip'
+            windres = 'x86_64-w64-mingw32-windres'
+            exe_wrapper = 'wine64'
+            pkgconfig = 'pkg-config'
+
+            [built-in options]
+            c_link_args = ['-static-libgcc']
+
+            [host_machine]
+            system = 'windows'
+            cpu_family = 'x86_64'
+            cpu = 'x86_64'
+            endian = 'little'
+            EOF
+        # deps start
+        - mkdir -p deps && pushd deps
+        - mkdir -p sysroot
+        - export CROSS_SYSROOT="$(pwd)/sysroot/"
+        - export PKG_CONFIG_LIBDIR="${CROSS_SYSROOT}/lib/pkgconfig"
+        # zlib
+        - curl -LOs "https://zlib.net/zlib-1.2.12.tar.gz"
+        - tar xf zlib-1.2.12.tar.gz
+        - pushd zlib-1.2.12
+        - make -f win32/Makefile.gcc PREFIX=x86_64-w64-mingw32-
+        - make install -f win32/Makefile.gcc PREFIX=x86_64-w64-mingw32- prefix="${CROSS_SYSROOT}" CP=install INCLUDE_PATH="${CROSS_SYSROOT}/include/" LIBRARY_PATH="${CROSS_SYSROOT}/lib/" BINARY_PATH="${CROSS_SYSROOT}/bin/"
+        - popd
+        # lcms2
+        - curl -Ls "https://sourceforge.net/projects/lcms/files/lcms/2.13/lcms2-2.13.1.tar.gz/download" > lcms2-2.13.1.tar.gz
+        - tar xf lcms2-2.13.1.tar.gz
+        - mkdir -p "lcms2-2.13.1/mingw_build" && pushd "lcms2-2.13.1/mingw_build"
+        # does not check pkg-config for zlib :<
+        - CPPFLAGS="${CPPFLAGS} -I${CROSS_SYSROOT}/include" LDFLAGS="${LDFLAGS} -L${CROSS_SYSROOT}/lib/" ../configure --host=x86_64-w64-mingw32 --enable-static --disable-shared --prefix="${CROSS_SYSROOT}"
+        - make && make install
+        - popd
+        # get away from deps
+        - popd
+        # libplacebo
         - meson build --buildtype release
                       --werror
                       -Dtests=true
                       --libdir lib
-                      --cross-file /opt/crossfiles/x86_64-w64-mingw32.meson
-        - ninja -C build
-        - cd build && meson test -t 5 -v --num-processes=1
-
-aarch64:
-    image: registry.videolan.org/libplacebo-ubuntu-focal-aarch64:20211020160908
-    stage: compile
-    tags:
-        - docker
-        - aarch64
-    script:
-        - meson build --buildtype release --werror -Dtests=true
-        - ninja -C build
-        - cd build && meson test -t 5 -v --num-processes=1
-
-macos:
-    stage: compile
-    tags:
-        - amd64
-        - catalina
-    script:
-        - meson build --buildtype release
-                      -Ddefault_library=both
-                      -Dtests=true
-                      --werror
+                      --cross-file mingw64_crossfile
         - ninja -C build
         - cd build && meson test -t 5 -v --num-processes=1
 
