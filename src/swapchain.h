@@ -18,6 +18,7 @@
 #pragma once
 
 #include "common.h"
+#include "pl_thread.h"
 
 #include <libplacebo/swapchain.h>
 
@@ -26,14 +27,21 @@
 
 #define SW_PFN(name) __typeof__(pl_swapchain_##name) *name
 struct pl_sw_fns {
+    // Internal state (use only inside swapchain.c)
+    PL_ARRAY(pl_tex) active_fbos; // fbos acquired by the user
+    pl_mutex lock; // also guards swapchain impl calls
+
+    // Backwards compatibility state emulation
+    struct pl_color_space hint;
+    int last_w, last_h;
+
     // This destructor follows the same rules as `pl_gpu_fns`
     void (*destroy)(pl_swapchain sw);
 
-    SW_PFN(latency); // optional
-    SW_PFN(resize); // optional
-    SW_PFN(colorspace_hint); // optional
-    SW_PFN(start_frame);
-    SW_PFN(submit_frame);
-    SW_PFN(swap_buffers);
+    SW_PFN(acquire);
+    SW_PFN(present); // implementation does not need to check/set fbo ptr
 };
+
+void pl_swapchain_init(pl_swapchain sw, const struct pl_sw_fns *impl);
+
 #undef SW_PFN
