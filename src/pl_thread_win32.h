@@ -124,9 +124,11 @@ typedef HANDLE pl_thread;
 #define PL_THREAD_RETURN() return 0
 
 static inline int pl_thread_create(pl_thread *thread,
+                                   enum pl_thread_type type,
                                    PL_THREAD_VOID (*fun)(void *),
                                    void *__restrict arg)
 {
+    (void) type; // TODO: respect this
     *thread = (HANDLE) _beginthreadex(NULL, 0, fun, arg, 0, NULL);
     return *thread ? 0 : -1;
 }

@@ -121,8 +121,23 @@ static inline int pl_cond_timedwait(pl_cond *cond, pl_mutex *mutex, uint64_t tim
 #define PL_THREAD_VOID void *
 #define PL_THREAD_RETURN() return NULL
 
-#define pl_thread_create(t, f, a) pthread_create(t, NULL, f, a)
 #define pl_thread_join(t)         pthread_join(t, NULL)
+
+static inline int pl_thread_create(pl_thread *thread, enum pl_thread_type type,
+                                   PL_THREAD_VOID (*fun)(void *), void *arg)
+{
+    pthread_attr_t attr;
+    int ret = pthread_attr_init(&attr);
+    if (ret != 0)
+        return ret;
+
+    if (type == PL_THREAD_REALTIME)
+        pthread_attr_setschedpolicy(&attr, SCHED_RR);
+
+    ret = pthread_create(thread, &attr, fun, arg);
+    pthread_attr_destroy(&attr);
+    return ret;
+}
 
 // Returns true, if slept full time
 static inline bool pl_thread_sleep(double t)

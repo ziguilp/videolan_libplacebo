@@ -413,7 +413,7 @@ void pl_gamut_map_generate(float *out, const struct pl_gamut_map_params *params)
 
     pl_thread workers[MAX_WORKERS] = {0};
     for (int i = 0; i < num_workers; i++) {
-        if (pl_thread_create(&workers[i], generate, &args[i]) != 0)
+        if (pl_thread_create(&workers[i], PL_THREAD_NORMAL, generate, &args[i]) != 0)
             generate(&args[i]); // fallback
     }
 
