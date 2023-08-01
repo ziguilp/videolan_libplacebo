@@ -18,6 +18,7 @@
 #pragma once
 
 #include "os.h"
+#include <stdint.h>
 
 enum pl_mutex_type {
     PL_MUTEX_NORMAL = 0,
@@ -26,6 +27,11 @@ enum pl_mutex_type {
 
 #define pl_mutex_init(mutex) \
     pl_mutex_init_type(mutex, PL_MUTEX_NORMAL)
+
+enum pl_thread_type {
+    PL_THREAD_NORMAL = 0,
+    PL_THREAD_REALTIME,
+};
 
 // Note: This is never compiled, and only documents the API. The actual
 // implementations of these prototypes may be macros.
@@ -55,7 +61,8 @@ int pl_static_mutex_unlock(pl_static_mutex *mutex);
 typedef void pl_thread;
 #define PL_THREAD_VOID void
 #define PL_THREAD_RETURN() return
-int pl_thread_create(pl_thread *thread, PL_THREAD_VOID (*fun)(void *), void *arg);
+int pl_thread_create(pl_thread *thread, enum pl_thread_type type,
+                     PL_THREAD_VOID (*fun)(void *), void *arg);
 int pl_thread_join(pl_thread thread);
 
 #endif

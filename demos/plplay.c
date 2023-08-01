@@ -867,7 +867,7 @@ int main(int argc, char **argv)
         goto error;
 
     p->queue = pl_queue_create(p->win->gpu);
-    int ret = pl_thread_create(&p->decoder_thread, decode_loop, p);
+    int ret = pl_thread_create(&p->decoder_thread, PL_THREAD_NORMAL, decode_loop, p);
     if (ret != 0) {
         fprintf(stderr, "Failed creating decode thread: %s\n", strerror(errno));
         goto error;
