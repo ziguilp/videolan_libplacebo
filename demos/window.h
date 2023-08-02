@@ -8,17 +8,16 @@ struct window {
     pl_swapchain swapchain;
     pl_gpu gpu;
     bool window_lost;
+    int width;
+    int height;
 };
 
 struct window_params {
     const char *title;
     int width;
     int height;
-    const char *forced_impl;
-
-    // initial color space
-    struct pl_swapchain_colors colors;
     bool alpha;
+    const char *forced_impl;
 };
 
 struct window *window_create(pl_log log, const struct window_params *params);

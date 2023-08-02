@@ -92,8 +92,6 @@ static struct window *sdl_create(pl_log log, const struct window_params *params)
         goto error;
     }
 
-    int w, h;
-
 #ifdef USE_VK
 
     unsigned int num = 0;
@@ -145,7 +143,7 @@ static struct window *sdl_create(pl_log log, const struct window_params *params)
 
     p->w.gpu = p->vk->gpu;
 
-    SDL_Vulkan_GetDrawableSize(p->win, &w, &h);
+    SDL_Vulkan_GetDrawableSize(p->win, &p->w.width, &p->w.height);
 #endif // USE_VK
 
 #ifdef USE_GL
@@ -180,14 +178,8 @@ static struct window *sdl_create(pl_log log, const struct window_params *params)
 
     p->w.gpu = p->gl->gpu;
 
-    SDL_GL_GetDrawableSize(p->win, &w, &h);
+    SDL_GL_GetDrawableSize(p->win, &p->w.width, &p->w.height);
 #endif // USE_GL
-
-    pl_swapchain_colorspace_hint(p->w.swapchain, &params->colors);
-    if (!pl_swapchain_resize(p->w.swapchain, &w, &h)) {
-        fprintf(stderr, "libplacebo: Failed initializing swapchain\n");
-        goto error;
-    }
 
     return &p->w;
 
@@ -242,11 +234,8 @@ static inline void handle_event(struct priv *p, SDL_Event *event)
             return;
 
         if (event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED) {
-            int width = event->window.data1, height = event->window.data2;
-            if (!pl_swapchain_resize(p->w.swapchain, &width, &height)) {
-                fprintf(stderr, "libplacebo: Failed resizing swapchain? Exiting...\n");
-                p->w.window_lost = true;
-            }
+            p->w.width = event->window.data1;
+            p->w.height = event->window.data2;
         }
         return;
 

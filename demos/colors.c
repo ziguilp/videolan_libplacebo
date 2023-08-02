@@ -31,10 +31,10 @@ int main(int argc, char **argv)
     ));
 
     win = window_create(logger, &(struct window_params) {
-        .title = "colors demo",
-        .width = 640,
+        .title  = "colors demo",
+        .width  = 640,
         .height = 480,
-        .alpha = true,
+        .alpha  = true,
     });
     if (!win)
         uninit(1);
@@ -49,12 +49,23 @@ int main(int argc, char **argv)
             break;
 
         struct pl_swapchain_frame frame;
-        bool ok = pl_swapchain_start_frame(win->swapchain, &frame);
-        if (!ok) {
-            // Something unexpected happened, perhaps the window is not
-            // visible? Wait for events and try again.
+        enum pl_swap_status ret;
+        ret = pl_swapchain_acquire(win->swapchain, pl_acquire_params(
+            .out_frame = &frame,
+            .timeout   = UINT64_MAX,
+            .width     = win->width,
+            .height    = win->height,
+        ));
+        switch (ret) {
+        case PL_SWAP_OK:
+        case PL_SWAP_SUBOPTIMAL:
+            break;
+        case PL_SWAP_ERR_NOT_READY:
             window_poll(win, true);
             continue;
+        default:
+            fprintf(stderr, "libplacebo: unexpected swapchain error %d\n", ret);
+            uninit(2);
         }
 
         if ((ts = pl_clock_now()) == 0)
@@ -74,13 +85,19 @@ int main(int argc, char **argv)
             alpha,
         });
 
-        ok = pl_swapchain_submit_frame(win->swapchain);
-        if (!ok) {
-            fprintf(stderr, "libplacebo: failed submitting frame!\n");
+        ret = pl_swapchain_present(win->swapchain, pl_present_params(
+            .fbo = &frame.fbo,
+        ));
+        switch (ret) {
+        case PL_SWAP_OK:
+        case PL_SWAP_SUBOPTIMAL:
+        case PL_SWAP_ERR_INCOMPATIBLE:
+            break;
+        default:
+            fprintf(stderr, "libplacebo: unexpected swapchain error %d\n", ret);
             uninit(3);
         }
 
-        pl_swapchain_swap_buffers(win->swapchain);
         window_poll(win, false);
     }
 
