@@ -683,7 +683,6 @@ retry:
         ));
         switch (ret) {
         case PL_SWAP_OK:
-            want_redraw = false;
             break;
         case PL_SWAP_SUBOPTIMAL:
         case PL_SWAP_ERR_INCOMPATIBLE:
@@ -721,8 +720,10 @@ retry:
         if (p->fps_override)
             pts_target = fmax(pts_target, qparams.pts + 1.0 / p->fps);
 
-        if (want_redraw) // window corrupted/suboptimal, force redraw ASAP
+        if (want_redraw) { // window corrupted/suboptimal, force redraw ASAP
             pts_target = 0.0;
+            want_redraw = false;
+        }
     }
 
     return true;
