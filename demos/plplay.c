@@ -120,6 +120,7 @@ struct plplay {
     struct {
         _Atomic uint32_t decoded;
         uint32_t rendered;
+        uint32_t suboptimal;
         uint32_t mapped;
         uint32_t dropped;
         uint32_t missed;
@@ -131,7 +132,7 @@ struct plplay {
         struct timing {
             double sum, sum2, peak;
             uint64_t count;
-        } acquire, update, render, draw_ui, sleep, submit, swap,
+        } acquire, update, render, draw_ui, sleep, present,
           vsync_interval, pts_interval;
     } stats;
 };
@@ -470,7 +471,8 @@ static void apply_csp_overrides(struct plplay *p, struct pl_color_space *csp)
 
 static void update_settings(struct plplay *p, const struct pl_frame *target);
 
-static void update_colorspace_hint(struct plplay *p, const struct pl_frame_mix *mix)
+static struct pl_color_space
+colorspace_hint(struct plplay *p, const struct pl_frame_mix *mix)
 {
     const struct pl_frame *frame = NULL;
 
@@ -480,15 +482,14 @@ static void update_colorspace_hint(struct plplay *p, const struct pl_frame_mix *
         frame = mix->frames[i];
     }
 
+    struct pl_color_space hint = pl_color_space_unknown;
     if (!frame)
-        return;
-
-    struct pl_color_space hint = {0};
+        return hint;
     if (p->colorspace_hint)
         hint = frame->color;
     if (p->target_override)
         apply_csp_overrides(p, &hint);
-    pl_swapchain_colorspace_hint(p->win->swapchain, &hint);
+    return hint;
 }
 
 static bool render_frame(struct plplay *p, const struct pl_swapchain_frame *frame,
@@ -584,6 +585,7 @@ static bool render_frame(struct plplay *p, const struct pl_swapchain_frame *fram
 
 static bool render_loop(struct plplay *p)
 {
+    pl_swapchain sw = p->win->swapchain;
     pl_options opts = p->opts;
 
     struct pl_queue_params qparams = {
@@ -601,9 +603,17 @@ static bool render_loop(struct plplay *p)
     }
 
     struct pl_swapchain_frame frame;
-    update_colorspace_hint(p, &mix);
-    if (!pl_swapchain_start_frame(p->win->swapchain, &frame))
+    enum pl_swap_status ret = pl_swapchain_acquire(sw, pl_acquire_params(
+        .out_frame = &frame,
+        .width     = p->win->width,
+        .height    = p->win->height,
+        .timeout   = UINT64_MAX,
+        .hint      = colorspace_hint(p, &mix),
+    ));
+    if (ret < 0) {
+        fprintf(stderr, "Unexpected swapchain error: %d\n", ret);
         goto error;
+    }
 
     // Disable background transparency by default if the swapchain does not
     // appear to support alpha transaprency
@@ -612,8 +622,10 @@ static bool render_loop(struct plplay *p)
 
     if (!render_frame(p, &frame, &mix))
         goto error;
-    if (!pl_swapchain_submit_frame(p->win->swapchain))
+    if ((ret = pl_swapchain_present(sw, pl_present_params(&frame.fbo))) < 0) {
+        fprintf(stderr, "Unexpected swapchain error: %d\n", ret);
         goto error;
+    }
 
     // Wait until rendering is complete. Do this before measuring the time
     // start, to ensure we don't count initialization overhead as part of the
@@ -622,10 +634,10 @@ static bool render_loop(struct plplay *p)
     p->stats.render = p->stats.draw_ui = (struct timing) {0};
 
     pl_clock_t ts_start = 0, ts_prev = 0;
-    pl_swapchain_swap_buffers(p->win->swapchain);
     window_poll(p->win, false);
 
     double pts_target = 0.0, prev_pts = 0.0;
+    bool want_redraw = false;
 
     while (!p->win->window_lost) {
         if (window_get_key(p->win, KEY_ESC))
@@ -634,12 +646,27 @@ static bool render_loop(struct plplay *p)
         if (p->toggle_fullscreen)
             window_toggle_fullscreen(p->win, !window_is_fullscreen(p->win));
 
-        update_colorspace_hint(p, &mix);
         pl_clock_t ts_acquire = pl_clock_now();
-        if (!pl_swapchain_start_frame(p->win->swapchain, &frame)) {
-            // Window stuck/invisible? Block for events and try again.
+        ret = pl_swapchain_acquire(sw, pl_acquire_params(
+            .out_frame = &frame,
+            .width     = p->win->width,
+            .height    = p->win->height,
+            .timeout   = UINT64_MAX,
+            .hint      = colorspace_hint(p, &mix),
+        ));
+        switch (ret) {
+        case PL_SWAP_OK:
+            break;
+        case PL_SWAP_SUBOPTIMAL:
+            p->stats.suboptimal++;
+            want_redraw = true;
+            break;
+        case PL_SWAP_ERR_NOT_READY:
             window_poll(p->win, true);
             continue;
+        default:
+            fprintf(stderr, "Unexpected swapchain error on acquire: %d\n", ret);
+            goto error;
         }
 
         pl_clock_t ts_pre_update = pl_clock_now();
@@ -700,21 +727,29 @@ retry:
             pts_target = 0.0;
         }
 
-        pl_clock_t ts_pre_submit = pl_clock_now();
-        if (!pl_swapchain_submit_frame(p->win->swapchain)) {
-            fprintf(stderr, "libplacebo: failed presenting frame!\n");
+        pl_clock_t ts_pre_present = pl_clock_now();
+        ret = pl_swapchain_present(sw, pl_present_params(
+            .fbo = &frame.fbo,
+        ));
+        switch (ret) {
+        case PL_SWAP_OK:
+            break;
+        case PL_SWAP_SUBOPTIMAL:
+        case PL_SWAP_ERR_INCOMPATIBLE:
+            p->stats.suboptimal++;
+            want_redraw = true;
+            break;
+        default:
+            fprintf(stderr, "Unexpected swapchain error on present: %d\n", ret);
             goto error;
         }
-        pl_clock_t ts_post_submit = pl_clock_now();
-        log_time(&p->stats.submit, pl_clock_diff(ts_post_submit, ts_pre_submit));
+
+        pl_clock_t ts_post_present = pl_clock_now();
+        log_time(&p->stats.present, pl_clock_diff(ts_post_present, ts_pre_present));
 
         if (ts_prev)
-            log_time(&p->stats.vsync_interval, pl_clock_diff(ts_post_submit, ts_prev));
-        ts_prev = ts_post_submit;
-
-        pl_swapchain_swap_buffers(p->win->swapchain);
-        pl_clock_t ts_post_swap = pl_clock_now();
-        log_time(&p->stats.swap, pl_clock_diff(ts_post_swap, ts_post_submit));
+            log_time(&p->stats.vsync_interval, pl_clock_diff(ts_post_present, ts_prev));
+        ts_prev = ts_post_present;
 
         window_poll(p->win, false);
 
@@ -734,6 +769,11 @@ retry:
 
         if (p->fps_override)
             pts_target = fmax(pts_target, qparams.pts + 1.0 / p->fps);
+
+        if (want_redraw) { // window corrupted/suboptimal, force redraw ASAP
+            pts_target = 0.0;
+            want_redraw = false;
+        }
     }
 
     return true;
@@ -1999,6 +2039,8 @@ static void update_settings(struct plplay *p, const struct pl_frame *target)
                 nk_labelf(nk, NK_TEXT_LEFT, "%.3f", pl_queue_estimate_vps(p->queue));
                 nk_label(nk, "Frames rendered:", NK_TEXT_LEFT);
                 nk_labelf(nk, NK_TEXT_LEFT, "%"PRIu32, p->stats.rendered);
+                nk_label(nk, "Suboptimal vsyncs", NK_TEXT_LEFT);
+                nk_labelf(nk, NK_TEXT_LEFT, "%"PRIu32, p->stats.suboptimal);
                 nk_label(nk, "Decoded frames", NK_TEXT_LEFT);
                 nk_labelf(nk, NK_TEXT_LEFT, "%"PRIu32, atomic_load(&p->stats.decoded));
                 nk_label(nk, "Dropped frames:", NK_TEXT_LEFT);
@@ -2014,8 +2056,7 @@ static void update_settings(struct plplay *p, const struct pl_frame *target)
                 draw_timing(nk, "Render frame:", &p->stats.render);
                 draw_timing(nk, "Draw interface:", &p->stats.draw_ui);
                 draw_timing(nk, "Voluntary sleep:", &p->stats.sleep);
-                draw_timing(nk, "Submit frame:", &p->stats.submit);
-                draw_timing(nk, "Swap buffers:", &p->stats.swap);
+                draw_timing(nk, "Present frame:", &p->stats.present);
                 draw_timing(nk, "Vsync interval:", &p->stats.vsync_interval);
                 draw_timing(nk, "PTS interval:", &p->stats.pts_interval);
 

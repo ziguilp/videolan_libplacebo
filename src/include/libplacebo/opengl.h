@@ -158,9 +158,7 @@ struct pl_opengl_swapchain_params {
 PL_API pl_swapchain pl_opengl_create_swapchain(pl_opengl gl,
                                                const struct pl_opengl_swapchain_params *params);
 
-// Update the framebuffer description. After calling this function, users
-// *must* call `pl_swapchain_resize` before attempting to use the swapchain
-// again, otherwise calls to `pl_swapchain_start_frame` will fail.
+// Update the framebuffer description.
 PL_API void pl_opengl_swapchain_update_fb(pl_swapchain sw,
                                           const struct pl_opengl_framebuffer *fb);
 

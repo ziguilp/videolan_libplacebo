@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     6,
     # API version
     {
+      '324': 'refactor pl_swapchain, add pl_swapchain_acquire/present',
       '323': 'deprecate pl_{dispatch,renderer}_{save,load}',
       '322': 'remove pl_pass_params.cached_program(_len)',
       '321': 'deprecate pl_icc_params.cache_{save,load,priv}',

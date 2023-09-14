@@ -85,10 +85,6 @@ struct priv {
     // Affected by received colorspace hints.
     struct d3d11_csp_mapping csp_map;
 
-    // Whether a swapchain backbuffer format reconfiguration has been
-    // requested by means of an additional resize action.
-    bool update_swapchain_format;
-
     // Whether 10-bit backbuffer format is disabled for SDR content.
     bool disable_10bit_sdr;
 
@@ -103,16 +99,6 @@ static void d3d11_sw_destroy(pl_swapchain sw)
     pl_tex_destroy(sw->gpu, &p->backbuffer);
     SAFE_RELEASE(p->swapchain);
     pl_free((void *) sw);
-}
-
-static int d3d11_sw_latency(pl_swapchain sw)
-{
-    struct priv *p = PL_PRIV(sw);
-    struct d3d11_ctx *ctx = p->ctx;
-
-    UINT max_latency;
-    IDXGIDevice1_GetMaximumFrameLatency(ctx->dxgi_dev, &max_latency);
-    return max_latency;
 }
 
 static pl_tex get_backbuffer(pl_swapchain sw)
@@ -134,15 +120,20 @@ error:
     return tex;
 }
 
-static bool d3d11_sw_resize(pl_swapchain sw, int *width, int *height)
+static enum pl_swap_status
+d3d11_sw_resize(pl_swapchain sw, UINT width, UINT height)
 {
     struct priv *p = PL_PRIV(sw);
     struct d3d11_ctx *ctx = p->ctx;
 
     DXGI_SWAP_CHAIN_DESC desc = {0};
     IDXGISwapChain_GetDesc(p->swapchain, &desc);
-    int w = PL_DEF(*width, desc.BufferDesc.Width);
-    int h = PL_DEF(*height, desc.BufferDesc.Height);
+    UINT w = PL_DEF(width, desc.BufferDesc.Width);
+    UINT h = PL_DEF(height, desc.BufferDesc.Height);
+
+    if (!desc.OutputWindow && (!w || !h))
+        return PL_SWAP_ERR_UNKNOWN_SIZE;
+
     bool format_changed = p->csp_map.d3d11_fmt != desc.BufferDesc.Format;
     if (format_changed) {
         PL_INFO(ctx, "Attempting to reconfigure swap chain format: %s -> %s",
@@ -153,12 +144,6 @@ static bool d3d11_sw_resize(pl_swapchain sw, int *width, int *height)
     if (w != desc.BufferDesc.Width || h != desc.BufferDesc.Height ||
         format_changed)
     {
-        if (p->backbuffer) {
-            PL_ERR(sw, "Tried resizing the swapchain while a frame was in "
-                   "progress! Please submit the current frame first.");
-            return false;
-        }
-
         HRESULT hr = IDXGISwapChain_ResizeBuffers(p->swapchain, 0, w, h,
                                                   p->csp_map.d3d11_fmt, desc.Flags);
 
@@ -175,89 +160,14 @@ static bool d3d11_sw_resize(pl_swapchain sw, int *width, int *height)
         else if (FAILED(hr))
         {
             PL_ERR(sw, "Reconfiguring the swapchain failed with error: %s", pl_hresult_to_str(hr));
-            return false;
+            goto error;
         }
     }
 
-    *width = w;
-    *height = h;
-    p->update_swapchain_format = false;
-    return true;
+    return PL_SWAP_OK;
 
 error:
-    return false;
-}
-
-static bool d3d11_sw_start_frame(pl_swapchain sw,
-                                 struct pl_swapchain_frame *out_frame)
-{
-    struct priv *p = PL_PRIV(sw);
-    struct d3d11_ctx *ctx = p->ctx;
-
-    if (ctx->is_failed)
-        return false;
-    if (p->backbuffer) {
-        PL_ERR(sw, "Attempted calling `pl_swapchain_start_frame` while a frame "
-               "was already in progress! Call `pl_swapchain_submit_frame` first.");
-        return false;
-    }
-
-    if (p->update_swapchain_format) {
-        int w = 0, h = 0;
-        if (!d3d11_sw_resize(sw, &w, &h))
-            return false;
-    }
-
-    p->backbuffer = get_backbuffer(sw);
-    if (!p->backbuffer)
-        return false;
-
-    int bits = 0;
-    pl_fmt fmt = p->backbuffer->params.format;
-    for (int i = 0; i < fmt->num_components; i++)
-        bits = PL_MAX(bits, fmt->component_depth[i]);
-
-    *out_frame = (struct pl_swapchain_frame) {
-        .fbo = p->backbuffer,
-        .flipped = false,
-        .color_repr = {
-            .sys = PL_COLOR_SYSTEM_RGB,
-            .levels = PL_COLOR_LEVELS_FULL,
-            .alpha = PL_ALPHA_UNKNOWN,
-            .bits = {
-                .sample_depth = bits,
-                .color_depth = bits,
-            },
-        },
-        .color_space = p->csp_map.out_csp,
-    };
-
-    return true;
-}
-
-static bool d3d11_sw_submit_frame(pl_swapchain sw)
-{
-    struct priv *p = PL_PRIV(sw);
-    struct d3d11_ctx *ctx = p->ctx;
-
-    // Release the backbuffer. We shouldn't hold onto it unnecessarily, because
-    // it prevents external code from resizing the swapchain, which we'd
-    // otherwise support just fine.
-    pl_tex_destroy(sw->gpu, &p->backbuffer);
-
-    return !ctx->is_failed;
-}
-
-static void d3d11_sw_swap_buffers(pl_swapchain sw)
-{
-    struct priv *p = PL_PRIV(sw);
-    struct d3d11_ctx *ctx = p->ctx;
-
-    // Present can fail with a device removed error
-    D3D(IDXGISwapChain_Present(p->swapchain, 1, 0));
-
-error:
-    return;
+    return PL_SWAP_ERR_INVALID;
 }
 
 static DXGI_HDR_METADATA_HDR10 set_hdr10_metadata(const struct pl_hdr_metadata *hdr)
@@ -401,7 +311,6 @@ static void update_swapchain_color_config(pl_swapchain sw,
     }
 
     p->csp_map = csp_map;
-    p->update_swapchain_format = true;
 
     if (!swapchain3)
         goto cleanup;
@@ -418,10 +327,70 @@ cleanup:
     SAFE_RELEASE(swapchain3);
 }
 
-static void d3d11_sw_colorspace_hint(pl_swapchain sw,
-                                     const struct pl_color_space *csp)
+static enum pl_swap_status
+d3d11_sw_acquire(pl_swapchain sw, const struct pl_acquire_params *params)
 {
-    update_swapchain_color_config(sw, csp, false);
+    struct priv *p = PL_PRIV(sw);
+    struct d3d11_ctx *ctx = p->ctx;
+
+    if (ctx->is_failed)
+        goto error;
+
+    pl_require(sw, !p->backbuffer);
+
+    update_swapchain_color_config(sw, &params->hint, false);
+
+    enum pl_swap_status ret = d3d11_sw_resize(sw, params->width, params->height);
+    if (ret != PL_SWAP_OK || !params->out_frame)
+        return ret;
+
+    if (!(p->backbuffer = get_backbuffer(sw)))
+        return PL_SWAP_ERR_NOT_READY;
+
+    int bits = 0;
+    pl_fmt fmt = p->backbuffer->params.format;
+    for (int i = 0; i < fmt->num_components; i++)
+        bits = PL_MAX(bits, fmt->component_depth[i]);
+
+    *params->out_frame = (struct pl_swapchain_frame) {
+        .fbo = p->backbuffer,
+        .flipped = false,
+        .color_repr = {
+            .sys = PL_COLOR_SYSTEM_RGB,
+            .levels = PL_COLOR_LEVELS_FULL,
+            .alpha = PL_ALPHA_UNKNOWN,
+            .bits = {
+                .sample_depth = bits,
+                .color_depth = bits,
+            },
+        },
+        .color_space = p->csp_map.out_csp,
+    };
+
+    return PL_SWAP_OK;
+
+error:
+    return PL_SWAP_ERR_INVALID;
+}
+
+static enum pl_swap_status
+d3d11_sw_present(pl_swapchain sw, const struct pl_present_params *params)
+{
+    struct priv *p = PL_PRIV(sw);
+    struct d3d11_ctx *ctx = p->ctx;
+
+    // Release the backbuffer. We shouldn't hold onto it unnecessarily, because
+    // it prevents external code from resizing the swapchain, which we'd
+    // otherwise support just fine.
+    pl_tex_destroy(sw->gpu, &p->backbuffer);
+
+    // Present can fail with a device removed error
+    D3D(IDXGISwapChain_Present(p->swapchain, 1, 0));
+
+    return PL_SWAP_OK;
+
+error:
+    return PL_SWAP_ERR_INVALID;
 }
 
 IDXGISwapChain *pl_d3d11_swapchain_unwrap(pl_swapchain sw)
@@ -432,13 +401,9 @@ IDXGISwapChain *pl_d3d11_swapchain_unwrap(pl_swapchain sw)
 }
 
 static const struct pl_sw_fns d3d11_swapchain = {
-    .destroy         = d3d11_sw_destroy,
-    .latency         = d3d11_sw_latency,
-    .resize          = d3d11_sw_resize,
-    .colorspace_hint = d3d11_sw_colorspace_hint,
-    .start_frame     = d3d11_sw_start_frame,
-    .submit_frame    = d3d11_sw_submit_frame,
-    .swap_buffers    = d3d11_sw_swap_buffers,
+    .destroy = d3d11_sw_destroy,
+    .acquire = d3d11_sw_acquire,
+    .present = d3d11_sw_present,
 };
 
 static HRESULT create_swapchain_1_2(struct d3d11_ctx *ctx,
@@ -615,24 +580,28 @@ pl_swapchain pl_d3d11_create_swapchain(pl_d3d11 d3d11,
     pl_gpu gpu = d3d11->gpu;
     bool success = false;
 
+    UINT max_latency;
+    IDXGIDevice1_GetMaximumFrameLatency(ctx->dxgi_dev, &max_latency);
+
     struct pl_swapchain_t *sw = pl_zalloc_obj(NULL, sw, struct priv);
+    pl_swapchain_init(sw, &d3d11_swapchain);
+
+    sw->log = gpu->log;
+    sw->gpu = gpu;
+    sw->limits.max_latency = max_latency;
+    sw->limits.max_active = 1;
+
     struct priv *p = PL_PRIV(sw);
-    *sw = (struct pl_swapchain_t) {
-        .log = gpu->log,
-        .gpu = gpu,
+    p->ctx = ctx;
+    // default to standard 8 or 10 bit RGB, unset pl_color_space
+    p->csp_map = (struct d3d11_csp_mapping){
+        .d3d11_fmt = params->disable_10bit_sdr
+                      ? DXGI_FORMAT_R8G8B8A8_UNORM
+                      : (d3d11_format_supported(ctx, DXGI_FORMAT_R10G10B10A2_UNORM)
+                          ? DXGI_FORMAT_R10G10B10A2_UNORM
+                          : DXGI_FORMAT_R8G8B8A8_UNORM),
     };
-    *p = (struct priv) {
-        .impl = d3d11_swapchain,
-        .ctx = ctx,
-        // default to standard 8 or 10 bit RGB, unset pl_color_space
-        .csp_map = {
-            .d3d11_fmt = params->disable_10bit_sdr ?
-                DXGI_FORMAT_R8G8B8A8_UNORM :
-                (d3d11_format_supported(ctx, DXGI_FORMAT_R10G10B10A2_UNORM) ?
-                 DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM),
-        },
-        .disable_10bit_sdr = params->disable_10bit_sdr,
-    };
+    p->disable_10bit_sdr = params->disable_10bit_sdr;
 
     if (params->swapchain) {
         p->swapchain = params->swapchain;

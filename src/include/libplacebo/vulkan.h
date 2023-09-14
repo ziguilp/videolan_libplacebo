@@ -340,18 +340,20 @@ struct pl_vulkan_swapchain_params {
     // Optional, defaults to 3.
     int swapchain_depth;
 
+    // Disable high-bit (10 or more) SDR formats. May help work around buggy
+    // drivers which don't dither properly when outputting high bit depth
+    // SDR backbuffers to 8-bit screens.
+    bool disable_10bit_sdr;
+
     // This suppresses automatic recreation of the swapchain when any call
     // returns VK_SUBOPTIMAL_KHR. Normally, libplacebo will recreate the
     // swapchain internally on the next `pl_swapchain_start_frame`. If enabled,
     // clients are assumed to take care of swapchain recreations themselves, by
     // calling `pl_swapchain_resize` as appropriate. libplacebo will tolerate
     // the "suboptimal" status indefinitely.
-    bool allow_suboptimal;
-
-    // Disable high-bit (10 or more) SDR formats. May help work around buggy
-    // drivers which don't dither properly when outputting high bit depth
-    // SDR backbuffers to 8-bit screens.
-    bool disable_10bit_sdr;
+    //
+    // Deprecated, has no effect under the new swapchain interface.
+    PL_DEPRECATED bool allow_suboptimal;
 };
 
 #define pl_vulkan_swapchain_params(...) (&(struct pl_vulkan_swapchain_params) { __VA_ARGS__ })
@@ -363,10 +365,8 @@ struct pl_vulkan_swapchain_params {
 PL_API pl_swapchain pl_vulkan_create_swapchain(pl_vulkan vk,
                               const struct pl_vulkan_swapchain_params *params);
 
-// This will return true if the vulkan swapchain is internally detected
-// as being suboptimal (VK_SUBOPTIMAL_KHR). This might be of use to clients
-// who have `params->allow_suboptimal` enabled.
-PL_API bool pl_vulkan_swapchain_suboptimal(pl_swapchain sw);
+// Deprecated, has no effect under the new swapchain interface.
+PL_DEPRECATED PL_API bool pl_vulkan_swapchain_suboptimal(pl_swapchain sw);
 
 // Vulkan interop API, for sharing a single VkDevice (and associated vulkan
 // resources) directly with the API user. The use of this API is a bit sketchy

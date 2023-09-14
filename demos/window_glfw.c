@@ -107,10 +107,8 @@ static void close_cb(GLFWwindow *win)
 static void resize_cb(GLFWwindow *win, int width, int height)
 {
     struct priv *p = glfwGetWindowUserPointer(win);
-    if (!pl_swapchain_resize(p->w.swapchain, &width, &height)) {
-        fprintf(stderr, "libplacebo: Failed resizing swapchain? Exiting...\n");
-        p->w.window_lost = true;
-    }
+    p->w.width = width;
+    p->w.height = height;
 }
 
 static void scroll_cb(GLFWwindow *win, double dx, double dy)
@@ -351,14 +349,7 @@ static struct window *glfw_create(pl_log log, const struct window_params *params
 
     glfwGetWindowSize(p->win, &p->windowed_pos.w, &p->windowed_pos.h);
     glfwGetWindowPos(p->win, &p->windowed_pos.x, &p->windowed_pos.y);
-
-    int w, h;
-    glfwGetFramebufferSize(p->win, &w, &h);
-    pl_swapchain_colorspace_hint(p->w.swapchain, &params->colors);
-    if (!pl_swapchain_resize(p->w.swapchain, &w, &h)) {
-        fprintf(stderr, "libplacebo: Failed initializing swapchain\n");
-        goto error;
-    }
+    glfwGetFramebufferSize(p->win, &p->w.width, &p->w.height);
 
     return &p->w;
 

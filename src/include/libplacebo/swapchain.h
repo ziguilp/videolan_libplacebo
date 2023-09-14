@@ -33,6 +33,17 @@ PL_API_BEGIN
 typedef const struct pl_swapchain_t {
     pl_log log;
     pl_gpu gpu;
+
+    // Information about the swapchain implementation and limits
+    struct pl_swapchain_limits {
+        int max_latency;    // maximum frame latency, or 0 if unknown
+        int max_active;     // maximum FBOs that can be acquired at once
+        bool async_present; // present() is non-blocking
+
+        // Swapchain dimensions are controlled entirely by the platform or
+        // through external means, and cannot be set directly by the user.
+        bool implicit_size;
+    } limits;
 } *pl_swapchain;
 
 // Destroys this swapchain. May be used at any time, and may block until the
@@ -40,52 +51,65 @@ typedef const struct pl_swapchain_t {
 // resources retrieved from it must not be used afterwards.
 PL_API void pl_swapchain_destroy(pl_swapchain *sw);
 
-// Returns the approximate current swapchain latency in vsyncs, or 0 if
-// unknown. A latency of 1 means that `submit_frame` followed by `swap_buffers`
-// will block until the just-submitted frame has finished rendering. Typical
-// values are 2 or 3, which enable better pipelining by allowing the GPU to be
-// processing one or two frames at the same time as the user is preparing the
-// next for submission.
-PL_API int pl_swapchain_latency(pl_swapchain sw);
+enum pl_swap_status {
+    PL_SWAP_OK = 0,
 
-// Update/query the swapchain size. This function performs both roles: it tries
-// setting the swapchain size to the values requested by the user, and returns
-// in the same variables what width/height the swapchain was actually set to -
-// which may be (substantially) different from the values requested by the
-// user. A value of 0 means "unknown/none" (in which case, libplacebo won't try
-// updating the size - it will simply return the current state of the
-// swapchain). It's also possible for libplacebo to return values of 0, such as
-// in the case that the swapchain doesn't exist yet.
-//
-// Returns false on significant errors (e.g. dead surface). This function can
-// effectively be used to probe if creating a swapchain works.
-PL_API bool pl_swapchain_resize(pl_swapchain sw, int *width, int *height);
+    // FBO was successfully acquired/presented but the frame may be in a
+    // uboptimal state, as a result of e.g. delayed application of colorspace
+    // changes, mismatch with the requested size, or other transient problems.
+    // This can happen if the surface size is either controlled by external
+    // mechanisms, or if there are other frames already acquired by the user
+    // preventing the swapchain from being reconfigured internally.
+    //
+    // The user may wish to re-run this call with updated parameters if the
+    // same frame if it is expected to remain on-screen for a duration of time.
+    PL_SWAP_SUBOPTIMAL = 1,
 
-// Backwards compatibility
-#define pl_swapchain_colors pl_color_space
+    // The swapchain is invisible, stuck or otherwise in a non-presentable
+    // state. Don't retry `pl_swapchain_acquire()` until some external event has
+    // happened to change this fact. Never returned from pl_swapchain_present.
+    PL_SWAP_ERR_NOT_READY = -1,
 
-// Inform the swapchain about the input color space. This API deliberately
-// provides no feedback, because the swapchain can internally decide what to do
-// with this information, including ignoring it entirely, or applying it
-// asynchronously. Users must still base their rendering on the value of
-// `pl_swapchain_frame.color_space`.
-//
-// Note: Calling this function a second time completely overrides any
-// previously specified hint. So calling this on {0} or NULL resets the
-// swapchain back to its initial/preferred colorspace.
-//
-// Note: If `csp->transfer` is a HDR transfer curve but HDR metadata is left
-// unspecified, the HDR metadata defaults to `pl_hdr_metadata_hdr10`.
-// Conversely, if the HDR metadata is non-empty but `csp->transfer` is left as
-// PL_COLOR_TRC_UNKNOWN, then it instead defaults to PL_COLOR_TRC_PQ.
-PL_API void pl_swapchain_colorspace_hint(pl_swapchain sw, const struct pl_color_space *csp);
+    // The time limit of `pl_acquire_params.timeout` was exceeded.
+    PL_SWAP_ERR_TIMEOUT = -2,
 
-// The struct used to hold the results of `pl_swapchain_start_frame`
+    // Maximum number of frames requested at once. Present one (or more) before
+    // continuing. (See `pl_swapchain_limits.max_active`)
+    PL_SWAP_ERR_MAX_FRAMES = -3,
+
+    // An FBO cannot be acquired without an explicit size being provided by
+    // the user, such as is the case on platforms where there's no native way
+    // for the application to query the backbuffer size.
+    // (See `pl_swapchain_limits.implicit_size`)
+    PL_SWAP_ERR_UNKNOWN_SIZE = -4,
+
+    // The implementation was not able to present the frame, e.g. as a result
+    // of it being rendered with a size that no longer matches the surface,
+    // and the implementation being unable to compensate for the difference.
+    //
+    // This is a benign error and can generally be handled by simply
+    // re-rendering the frame. Never returned from pl_swapchain_acquire.
+    PL_SWAP_ERR_INCOMPATIBLE = -5,
+
+    // An unknown severe platform error has occurred, such as the surface or
+    // device being lost, OOM or otherwise failed. There is probably no way to
+    // recover from this without recreating at least the pl_swapchain (on an
+    // up-to-date surface), possibly the entire pl_gpu. The user should not
+    // continue attempting to use this swapchain.
+    //
+    // This error can also occur as a result of API misuse/violation.
+    PL_SWAP_ERR_INVALID = -6,
+};
+
+// The struct used to hold the results of `pl_swapchain_acquire()`
 struct pl_swapchain_frame {
     // A texture representing the framebuffer users should use for rendering.
     // It's guaranteed that `fbo->params.renderable` and `fbo->params.blit_dst`
     // will be true, but no other guarantees are made - not even that
     // `fbo->params.format` is a real format.
+    //
+    // `fbo->params.w/h` may or may not match the size requested in
+    // `pl_acquire_params.width/height`.
     pl_tex fbo;
 
     // If true, the user should assume that this framebuffer will be flipped
@@ -105,66 +129,81 @@ struct pl_swapchain_frame {
     struct pl_color_space color_space;
 };
 
-// Retrieve a new frame from the swapchain. Returns whether successful. It's
-// worth noting that this function can fail sporadically for benign reasons,
-// for example the window being invisible or inaccessible. This function may
-// block until an image is available, which may be the case if the GPU is
-// rendering frames significantly faster than the display can output them. It
-// may also be non-blocking, so users shouldn't rely on this call alone in
-// order to meter rendering speed. (Specifics depend on the underlying graphics
-// API)
-PL_API bool pl_swapchain_start_frame(pl_swapchain sw, struct pl_swapchain_frame *out_frame);
+struct pl_acquire_params {
+    // The acquired frame will be returned into this struct.
+    //
+    // If this is NULL, then no frame will be acquired, but the implementation
+    // may still block until the time when a frame _may_ have been acquired
+    // otherwise (see `pl_swapchain.limits.max_latency`). It may also perform
+    // resizing or reconfiguration, if `hint` or `width/height` are set.
+    struct pl_swapchain_frame *out_frame;
 
-// Submits the previously started frame. Non-blocking. This must be issued in
-// lockstep with pl_swapchain_start_frame - there is no way to start multiple
-// frames and submit them out-of-order. The frames submitted this way will
-// generally be made visible in a first-in first-out fashion, although
-// specifics depend on the mechanism used to create the pl_swapchain. (See the
-// platform-specific APIs for more info).
-//
-// Returns whether successful. This should normally never fail, unless the
-// GPU/surface has been lost or some other critical error has occurred. The
-// "started" frame is consumed even in the event of failure.
-//
-// Note that `start_frame` and `submit_frame` form a lock pair, i.e. trying to
-// call e.g. `pl_swapchain_resize` from another thread will block until
-// `pl_swapchain_submit_frame` is finished.
-PL_API bool pl_swapchain_submit_frame(pl_swapchain sw);
+    // The maximum amount of time, in ns, to wait until the frame becomes
+    // available. If 0, this function will return immediately.
+    uint64_t timeout;
 
-// Performs a "buffer swap", or some generalization of the concept. In layman's
-// terms, this blocks until the execution of the Nth previously submitted frame
-// has been "made complete" in some sense. (The N derives from the swapchain's
-// built-in latency. See `pl_swapchain_latency` for more information).
+    // The width and height of the framebuffer to request, or 0. On supported
+    // platforms, the swapchain will internally be reconfigured to match
+    // these buffer dimensions, if possible. Otherwise, the values will
+    // simply be ignored.
+    //
+    // On platforms without external size data being available, leaving
+    // this as 0 will result in PL_ACQUIRE_ERR_UNKNOWN_SIZE.
+    // (See also: `pl_swapchain_limits.implicit_size`)
+    int width;
+    int height;
+
+    // The colorspace hint. If set, the swapchain may be reconfigured to try
+    // and match the provided colorspace more closely. This may or may not
+    // succeed - consult `pl_swapchain_frame.color_space`. (Optional)
+    struct pl_color_space hint;
+};
+
+#define pl_acquire_params(...) (&(struct pl_acquire_params){ __VA_ARGS__ })
+
+// Acquire an FBO from the swapchain, suitable for rendering. This function
+// may also perform other reconfiguration tasks, e.g. recreating surfaces
+// to account for changes in the target colorspace hint or surface size.
 //
-// Users should include this call in their rendering loops in order to make
-// sure they aren't submitting rendering commands faster than the GPU can
-// process them, which would potentially lead to a queue overrun or exhaust
-// memory.
+// Returns a nonnegative status code on success, or a negative error on
+// failure.
+PL_API enum pl_swap_status
+pl_swapchain_acquire(pl_swapchain sw, const struct pl_acquire_params *params);
+
+struct pl_present_params {
+    // The FBO to present. This *must* be a texture obtained from
+    // `pl_swapchain_acquire()`. Ownership will pass back to the swapchain, and
+    // the pointer will be set back to NULL - even in the event of an error.
+    //
+    // If this points to NULL, `pl_swapchain_present` will return PL_PRESENT_OK
+    // without doing anything.
+    pl_tex *fbo;
+};
+
+#define pl_present_params(...) (&(struct pl_present_params){ __VA_ARGS__ })
+
+// Presents a previously acquired FBO to the display. This will make it
+// visible as soon as possible after this call returns. There is currently
+// no way to delay presentation until a specific time - if that is desired,
+// users should instead pl_gpu_flush() and manually sleep before calling
+// this function at the desired presentation time.
 //
-// An example loop might look like this:
+// Returns a nonnegative status code if the frame was successfully presented,
+// and a negative error code otherwise.
 //
-//     while (rendering) {
-//         struct pl_swapchain_frame frame;
-//         bool ok = pl_swapchain_start_frame(swapchain, &frame);
-//         if (!ok) {
-//             /* wait some time, or decide to stop rendering */
-//             continue;
-//         }
-//
-//         /* do some rendering with frame.fbo */
-//
-//         ok = pl_swapchain_submit_frame(swapchain);
-//         if (!ok)
-//             break;
-//
-//         pl_swapchain_swap_buffers(swapchain);
-//     }
-//
-// The duration this function blocks for, if at all, may be very inconsistent
-// and should not be used as an authoritative source of vsync timing
-// information without sufficient smoothing/filtering (and if so, the time that
-// `start_frame` blocked for should also be included).
-PL_API void pl_swapchain_swap_buffers(pl_swapchain sw);
+// Note: May or may not block. (See `pl_swapchain_limits.async_present`)
+PL_API enum pl_swap_status
+pl_swapchain_present(pl_swapchain sw, const struct pl_present_params *params);
+
+// Deprecated (v1) swapchain interface
+
+#define pl_swapchain_colors pl_color_space
+PL_DEPRECATED PL_API int pl_swapchain_latency(pl_swapchain sw);
+PL_DEPRECATED PL_API bool pl_swapchain_resize(pl_swapchain sw, int *w, int *h);
+PL_DEPRECATED PL_API void pl_swapchain_colorspace_hint(pl_swapchain sw, const struct pl_color_space *csp);
+PL_DEPRECATED PL_API bool pl_swapchain_start_frame(pl_swapchain sw, struct pl_swapchain_frame *out_frame);
+PL_DEPRECATED PL_API bool pl_swapchain_submit_frame(pl_swapchain sw);
+PL_DEPRECATED PL_API void pl_swapchain_swap_buffers(pl_swapchain sw);
 
 PL_API_END
 

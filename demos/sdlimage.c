@@ -246,10 +246,22 @@ int main(int argc, char **argv)
     // Render loop
     while (!win->window_lost) {
         struct pl_swapchain_frame frame;
-        bool ok = pl_swapchain_start_frame(win->swapchain, &frame);
-        if (!ok) {
+        enum pl_swap_status ret = pl_swapchain_acquire(win->swapchain, pl_acquire_params(
+            .out_frame = &frame,
+            .timeout   = UINT64_MAX,
+            .width     = win->width,
+            .height    = win->height,
+        ));
+        switch (ret) {
+        case PL_SWAP_OK:
+        case PL_SWAP_SUBOPTIMAL:
+            break;
+        case PL_SWAP_ERR_NOT_READY:
             window_poll(win, true);
             continue;
+        default:
+            fprintf(stderr, "libplacebo: unexpected swapchain error %d\n", ret);
+            uninit(3);
         }
 
         if (!render_frame(&frame)) {
@@ -257,13 +269,19 @@ int main(int argc, char **argv)
             uninit(3);
         }
 
-        ok = pl_swapchain_submit_frame(win->swapchain);
-        if (!ok) {
-            fprintf(stderr, "libplacebo: Failed submitting frame!\n");
+        ret = pl_swapchain_present(win->swapchain, pl_present_params(
+            .fbo = &frame.fbo,
+        ));
+        switch (ret) {
+        case PL_SWAP_OK:
+        case PL_SWAP_SUBOPTIMAL:
+        case PL_SWAP_ERR_INCOMPATIBLE:
+            break;
+        default:
+            fprintf(stderr, "libplacebo: unexpected swapchain error %d\n", ret);
             uninit(3);
         }
 
-        pl_swapchain_swap_buffers(win->swapchain);
         frames++;
 
         unsigned int now = SDL_GetTicks();
