@@ -42,6 +42,11 @@ static bool ui_draw(struct ui *ui, const struct pl_swapchain_frame *frame) { ret
 #include <libplacebo/utils/libav.h>
 #include <libplacebo/utils/frame_queue.h>
 
+#ifdef PL_HAVE_D3D11
+# include <initguid.h>
+# include <d3d11_4.h>
+#endif
+
 #define MAX_FRAME_PASSES 256
 #define MAX_BLEND_PASSES 8
 #define MAX_BLEND_FRAMES 8
@@ -246,6 +251,86 @@ static bool open_file(struct plplay *p, const char *filename)
     return true;
 }
 
+#ifdef PL_HAVE_D3D11
+
+static AVBufferRef *d3d11_wrap_dev(ID3D11Device *device)
+{
+    AVBufferRef *device_ref = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_D3D11VA);
+    if (!device_ref)
+        return NULL;
+
+    AVHWDeviceContext *ctx = (void *)device_ref->data;
+    AVD3D11VADeviceContext *hwctx = ctx->hwctx;
+
+    ID3D11Device_AddRef(device);
+    hwctx->device = device;
+
+    if (av_hwdevice_ctx_init(device_ref) < 0)
+        av_buffer_unref(&device_ref);
+
+    return device_ref;
+}
+
+#endif
+
+static enum AVPixelFormat get_format_hwdec(struct AVCodecContext *avctx,
+                                           const enum AVPixelFormat *fmt)
+{
+    printf("Pixel formats supported by decoder:\n");
+    for (int i = 0; fmt[i] != AV_PIX_FMT_NONE; i++)
+        printf(" %s", av_get_pix_fmt_name(fmt[i]));
+    putchar('\n');
+
+    const char *profile = avcodec_profile_name(avctx->codec_id, avctx->profile);
+    printf("Codec profile: %s (0x%x)\n", profile ? profile : "unknown",
+           avctx->profile);
+
+    pl_gpu *pgpu = avctx->opaque;
+    pl_gpu gpu = pgpu ? *pgpu : NULL;
+
+    enum AVPixelFormat select = AV_PIX_FMT_NONE;
+    for (int i = 0; gpu && fmt[i] != AV_PIX_FMT_NONE; i++) {
+        if (!pl_test_pixfmt(gpu, fmt[i]))
+            continue;
+
+        AVBufferRef *frames_ref = NULL;
+        int ret = avcodec_get_hw_frames_parameters(avctx, avctx->hw_device_ctx,
+                                                    AV_PIX_FMT_D3D11,
+                                                    &frames_ref);
+        if (ret < 0)
+            continue;
+
+#ifdef PL_HAVE_D3D11
+
+        AVHWFramesContext *fctx = (void *)frames_ref->data;
+        if (fctx->format == AV_PIX_FMT_D3D11) {
+            AVD3D11VAFramesContext *d3d11va_fctx = fctx->hwctx;
+            d3d11va_fctx->BindFlags |= D3D11_BIND_SHADER_RESOURCE;
+        }
+
+#endif
+
+        if ((ret = av_hwframe_ctx_init(frames_ref)) < 0) {
+            fprintf(stderr, "av_hwframe_ctx_init failed: %d\n", ret);
+            continue;
+        }
+
+        avctx->hw_frames_ctx = av_buffer_ref(frames_ref);
+        av_buffer_unref(&frames_ref);
+
+        select = fmt[i];
+        break;
+    }
+
+    if (select == AV_PIX_FMT_NONE)
+        select = avcodec_default_get_format(avctx, fmt);
+
+    const char *name = av_get_pix_fmt_name(select);
+    printf("Requesting pixfmt '%s' from decoder.\n", name ? name : "-");
+
+    return select;
+}
+
 static bool init_codec(struct plplay *p)
 {
     assert(p->stream);
@@ -278,10 +363,36 @@ static bool init_codec(struct plplay *p)
             if (!(hwcfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX))
                 continue;
 
-            int ret = av_hwdevice_ctx_create(&p->codec->hw_device_ctx,
-                                            hwcfg->device_type,
-                                            NULL, NULL, 0);
-            if (ret < 0) {
+            if (hwcfg->methods & AV_CODEC_HW_CONFIG_METHOD_HW_FRAMES_CTX)
+                p->codec->get_format = get_format_hwdec;
+
+            bool ok;
+
+#ifdef PL_HAVE_D3D11
+
+            if (hwcfg->pix_fmt == AV_PIX_FMT_D3D11) {
+                pl_d3d11 d3d11 = pl_d3d11_get(p->win->gpu);
+                ok = p->codec->hw_device_ctx = d3d11_wrap_dev(d3d11->device);
+
+                ID3D10Multithread *imt;
+                HRESULT hr = ID3D11Device_QueryInterface(d3d11->device,
+                                                         &IID_ID3D11Multithread,
+                                                         (void **)&imt);
+                if (FAILED(hr)) {
+                    fprintf(stderr, "Failed to get ID3D10Multithread");
+                    continue;
+                }
+                ID3D11Multithread_SetMultithreadProtected(imt, TRUE);
+                ID3D11Multithread_Release(imt);
+            } else
+#endif
+            {
+                ok = !av_hwdevice_ctx_create(&p->codec->hw_device_ctx,
+                                             hwcfg->device_type,
+                                             NULL, NULL, 0);
+            }
+
+            if (!ok) {
                 fprintf(stderr, "libavcodec: Failed opening HW device context, skipping\n");
                 continue;
             }
