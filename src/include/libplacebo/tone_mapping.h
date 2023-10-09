@@ -65,7 +65,7 @@ struct pl_tone_map_constants {
     // while a value of 0.0 never modifies scene brightness. [0,1]
     //
     // Affects all methods that use the ST2094 knee point determination
-    // (currently ST2094-40, ST2094-10 and spline)
+    // (currently ST2094-40, ST2094-10, spline and quadratic)
     float knee_adaptation;
 
     // Configures the knee point minimum and maximum, respectively, as
@@ -219,6 +219,10 @@ PL_API extern const struct pl_tone_map_function pl_tone_map_bt2446a;
 // account dynamic metadata if available). This function can be used
 // for both forward and inverse tone mapping.
 PL_API extern const struct pl_tone_map_function pl_tone_map_spline;
+
+// Simple quadratic roll-off, with a linear section based on the the ST.2094
+// knee point determination logic.
+PL_API extern const struct pl_tone_map_function pl_tone_map_quadratic;
 
 // Very simple non-linear curve. Named after Erik Reinhard.
 PL_API extern const struct pl_tone_map_function pl_tone_map_reinhard;
