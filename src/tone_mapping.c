@@ -608,6 +608,43 @@ const struct pl_tone_map_function pl_tone_map_spline = {
     .map_inverse = spline,
 };
 
+static void quadratic(float *lut, const struct pl_tone_map_params *params)
+{
+    float src_pivot, dst_pivot;
+    st2094_pick_knee(&src_pivot, &dst_pivot, params);
+
+    // Normalize everything the pivot to make the math easier
+    const float in_min = params->input_min - src_pivot;
+    const float in_max = params->input_max - src_pivot;
+    const float out_min = params->output_min - dst_pivot;
+    const float out_max = params->output_max - dst_pivot;
+
+    // Solve P of order 1 for:
+    //  P(in_min) = out_min
+    //  P(0.0)    = 0.0
+    const float K = out_min / in_min;
+
+    // Solve Q of order 2 for:
+    //  Q(in_max) = out_max
+    //  Q(0.0)    = 0.0
+    //  Q'(0.0)   = P'(0.0)
+    const float Q = (out_max - K * in_max) / (in_max * in_max);
+
+    FOREACH_LUT(lut, x) {
+        x -= src_pivot;
+        x = ((x > 0) * Q * x + K) * x;
+        x += dst_pivot;
+    }
+}
+
+const struct pl_tone_map_function pl_tone_map_quadratic = {
+    .name        = "quadratic",
+    .description = "Quadratic roll-off",
+    .scaling     = PL_HDR_PQ,
+    .map         = quadratic,
+    .map_inverse = quadratic,
+};
+
 static void reinhard(float *lut, const struct pl_tone_map_params *params)
 {
     const float peak = rescale(params->input_max, params),
@@ -753,6 +790,7 @@ const struct pl_tone_map_function * const pl_tone_map_functions[] = {
     &pl_tone_map_bt2390,
     &pl_tone_map_bt2446a,
     &pl_tone_map_spline,
+    &pl_tone_map_quadratic,
     &pl_tone_map_reinhard,
     &pl_tone_map_mobius,
     &pl_tone_map_hable,
