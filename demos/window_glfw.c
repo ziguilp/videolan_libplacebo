@@ -439,6 +439,8 @@ static bool glfw_get_key(const struct window *window, enum key key)
 {
     static const int key_map[] = {
         [KEY_ESC] = GLFW_KEY_ESCAPE,
+        [KEY_F] = GLFW_KEY_F,
+        [KEY_H] = GLFW_KEY_H,
     };
 
     struct priv *p = (struct priv *) window;

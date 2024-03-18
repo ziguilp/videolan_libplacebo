@@ -376,7 +376,9 @@ static bool render_frame(struct plplay *p, const struct pl_swapchain_frame *fram
     struct pl_frame target;
     pl_options opts = p->opts;
     pl_frame_from_swapchain(&target, frame);
-    update_settings(p, &target);
+
+    if(!p->hide_ui)
+        update_settings(p, &target);
 
     if (p->target_override) {
         target.repr = p->force_repr;
@@ -515,8 +517,25 @@ static bool render_loop(struct plplay *p)
         if (window_get_key(p->win, KEY_ESC))
             break;
 
+        if(window_get_key(p->win, KEY_F))
+        {
+            p->toggle_fullscreen = true;
+            // Sleep for a bit to allow the key to be released, else before the key is released, the key press will be detected again
+            pl_thread_sleep(0.1);
+        }
+
+        if (window_get_key(p->win, KEY_H))
+        {
+            p->hide_ui = !p->hide_ui;
+            pl_thread_sleep(0.1);
+        }
+
         if (p->toggle_fullscreen)
+        {
             window_toggle_fullscreen(p->win, !window_is_fullscreen(p->win));
+            p->toggle_fullscreen = false;
+        }
+
 
         update_colorspace_hint(p, &mix);
         pl_clock_t ts_acquire = pl_clock_now();
