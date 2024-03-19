@@ -370,6 +370,36 @@ static void update_colorspace_hint(struct plplay *p, const struct pl_frame_mix *
     pl_swapchain_colorspace_hint(p->win->swapchain, &hint);
 }
 
+static bool process_key_events(struct plplay *p)
+{
+    static pl_clock_t delta_press[] = {
+        [KEY_F]   = 0,
+        [KEY_H]   = 0,
+    };
+
+    pl_clock_t now = pl_clock_now();
+
+    if (window_get_key(p->win, KEY_ESC))
+        return false;
+
+    if (window_get_key(p->win, KEY_F) && pl_clock_diff(now, delta_press[KEY_F]) > 0.2) {
+        p->toggle_fullscreen = true;
+        delta_press[KEY_F] = now;
+    }
+
+    if (window_get_key(p->win, KEY_H) && pl_clock_diff(now, delta_press[KEY_H]) > 0.2) {
+        p->hide_ui = !p->hide_ui;
+        delta_press[KEY_H] = now;
+    }
+
+    if (p->toggle_fullscreen) {
+        window_toggle_fullscreen(p->win, !window_is_fullscreen(p->win));
+        p->toggle_fullscreen = false;
+    }
+
+    return true;
+}
+
 static bool render_frame(struct plplay *p, const struct pl_swapchain_frame *frame,
                          const struct pl_frame_mix *mix)
 {
@@ -514,28 +544,9 @@ static bool render_loop(struct plplay *p)
     double pts_target = 0.0, prev_pts = 0.0;
 
     while (!p->win->window_lost) {
-        if (window_get_key(p->win, KEY_ESC))
+
+        if (!process_key_events(p))
             break;
-
-        if(window_get_key(p->win, KEY_F))
-        {
-            p->toggle_fullscreen = true;
-            // Sleep for a bit to allow the key to be released, else before the key is released, the key press will be detected again
-            pl_thread_sleep(0.1);
-        }
-
-        if (window_get_key(p->win, KEY_H))
-        {
-            p->hide_ui = !p->hide_ui;
-            pl_thread_sleep(0.1);
-        }
-
-        if (p->toggle_fullscreen)
-        {
-            window_toggle_fullscreen(p->win, !window_is_fullscreen(p->win));
-            p->toggle_fullscreen = false;
-        }
-
 
         update_colorspace_hint(p, &mix);
         pl_clock_t ts_acquire = pl_clock_now();
