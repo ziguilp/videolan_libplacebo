@@ -44,6 +44,7 @@ void window_get_cursor(const struct window *win, int *x, int *y);
 void window_get_scroll(const struct window *win, float *dx, float *dy);
 bool window_get_button(const struct window *win, enum button);
 bool window_get_key(const struct window *win, enum key);
+bool window_get_key_since(const struct window *win, enum key, float delta);
 char *window_get_file(const struct window *win);
 bool window_toggle_fullscreen(const struct window *win, bool fullscreen);
 bool window_is_fullscreen(const struct window *win);

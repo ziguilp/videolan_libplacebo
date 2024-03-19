@@ -372,24 +372,15 @@ static void update_colorspace_hint(struct plplay *p, const struct pl_frame_mix *
 
 static bool process_key_events(struct plplay *p)
 {
-    static pl_clock_t delta_press[] = {
-        [KEY_F]   = 0,
-        [KEY_H]   = 0,
-    };
-
-    pl_clock_t now = pl_clock_now();
-
     if (window_get_key(p->win, KEY_ESC))
         return false;
 
-    if (window_get_key(p->win, KEY_F) && pl_clock_diff(now, delta_press[KEY_F]) > 0.2) {
+    if (window_get_key_since(p->win, KEY_F, 0.2f)) {
         p->toggle_fullscreen = true;
-        delta_press[KEY_F] = now;
     }
 
-    if (window_get_key(p->win, KEY_H) && pl_clock_diff(now, delta_press[KEY_H]) > 0.2) {
+    if (window_get_key_since(p->win, KEY_H, 0.2f)) {
         p->hide_ui = !p->hide_ui;
-        delta_press[KEY_H] = now;
     }
 
     if (p->toggle_fullscreen) {
