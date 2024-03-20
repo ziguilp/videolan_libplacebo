@@ -107,7 +107,7 @@ else
   endif
 
   dep = declare_dependency(
-    dependencies: [ libplacebo, build_deps ] + additional_dep,
+    dependencies: [ libplacebo, pl_clock, build_deps ] + additional_dep,
     sources: ['window.c', 'utils.c'],
     include_directories: vulkan_headers_inc,
     link_with: apis,
