@@ -375,17 +375,12 @@ static bool process_key_events(struct plplay *p)
     if (window_get_key(p->win, KEY_ESC))
         return false;
 
-    if (window_get_key_since(p->win, KEY_F, 0.2f)) {
+    if (window_get_key_once(p->win, KEY_F)) {
         p->toggle_fullscreen = true;
     }
 
-    if (window_get_key_since(p->win, KEY_H, 0.2f)) {
+    if (window_get_key_once(p->win, KEY_H)) {
         p->hide_ui = !p->hide_ui;
-    }
-
-    if (p->toggle_fullscreen) {
-        window_toggle_fullscreen(p->win, !window_is_fullscreen(p->win));
-        p->toggle_fullscreen = false;
     }
 
     return true;
@@ -538,6 +533,11 @@ static bool render_loop(struct plplay *p)
 
         if (!process_key_events(p))
             break;
+
+        if (p->toggle_fullscreen) {
+            window_toggle_fullscreen(p->win, !window_is_fullscreen(p->win));
+            p->toggle_fullscreen = false;
+        }
 
         update_colorspace_hint(p, &mix);
         pl_clock_t ts_acquire = pl_clock_now();

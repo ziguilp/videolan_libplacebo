@@ -4,7 +4,6 @@
 
 #include "common.h"
 #include "window.h"
-#include "pl_clock.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -98,23 +97,23 @@ bool window_get_key(const struct window *win, enum key key)
     return win->impl->get_key(win, key);
 }
 
-bool window_get_key_since(const struct window *win, enum key key, float delta)
+bool window_get_key_once(const struct window *win, enum key key)
 {
-    static pl_clock_t delta_press[] = {
-        [KEY_F]   = 0,
-        [KEY_H]   = 0,
+    static bool key_state_before[] = {
+        [KEY_ESC] = false,
+        [KEY_F]   = false,
+        [KEY_H]   = false,
     };
 
-    pl_clock_t now = pl_clock_now();
-    float delta_now = pl_clock_diff(now, delta_press[key]);
-    
-    if (delta_now < delta)
-        return false;
+    bool pressed = window_get_key(win, key);
 
-    if (win->impl->get_key(win, key)) {
-        delta_press[key] = now;
+    if (pressed && !key_state_before[key]) {
+        key_state_before[key] = true;
         return true;
+    } else if (!pressed && key_state_before[key]) {
+        key_state_before[key] = false;
     }
+
     return false;
 }
 
