@@ -375,11 +375,11 @@ static bool process_key_events(struct plplay *p)
     if (window_get_key(p->win, KEY_ESC))
         return false;
 
-    if (window_get_key_once(p->win, KEY_F)) {
+    if (window_get_key_pressed(p->win, KEY_F)) {
         p->toggle_fullscreen = true;
     }
 
-    if (window_get_key_once(p->win, KEY_H)) {
+    if (window_get_key_pressed(p->win, KEY_H)) {
         p->hide_ui = !p->hide_ui;
     }
 

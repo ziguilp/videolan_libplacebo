@@ -97,21 +97,14 @@ bool window_get_key(const struct window *win, enum key key)
     return win->impl->get_key(win, key);
 }
 
-bool window_get_key_once(const struct window *win, enum key key)
+bool window_get_key_pressed(struct window *win, enum key key)
 {
-    static bool key_state_before[] = {
-        [KEY_ESC] = false,
-        [KEY_F]   = false,
-        [KEY_H]   = false,
-    };
-
     bool pressed = window_get_key(win, key);
 
-    if (pressed && !key_state_before[key]) {
-        key_state_before[key] = true;
-        return true;
-    } else if (!pressed && key_state_before[key]) {
-        key_state_before[key] = false;
+    // If the key state has changed, return the new state
+    if (pressed != win->key_state_before[key]) {
+        win->key_state_before[key] = pressed;
+        return pressed;
     }
 
     return false;
