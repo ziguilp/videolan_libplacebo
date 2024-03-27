@@ -393,7 +393,7 @@ static bool render_frame(struct plplay *p, const struct pl_swapchain_frame *fram
     pl_options opts = p->opts;
     pl_frame_from_swapchain(&target, frame);
 
-    if(!p->hide_ui)
+    if (!p->hide_ui)
         update_settings(p, &target);
 
     if (p->target_override) {
