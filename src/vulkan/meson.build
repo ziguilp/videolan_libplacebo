@@ -3,6 +3,7 @@ vulkan_link = get_option('vk-proc-addr')
 vulkan_loader = dependency('vulkan', required: false)
 vulkan_headers = vulkan_loader.partial_dependency(includes: true, compile_args: true)
 registry_xml = get_option('vulkan-registry')
+vulkan_ff_hwcontext = get_option('vulkan-ff-hwcontext')
 
 # Prefer our Vulkan headers for portability
 vulkan_headers_dir = thirdparty/'Vulkan-Headers'
@@ -25,6 +26,13 @@ components.set('vulkan', vulkan_build.allowed())
 
 vulkan_link = vulkan_link.require(vulkan_loader.found() and vulkan_build.allowed())
 components.set('vk-proc-addr', vulkan_link.allowed())
+
+lavu_vulkan_hwcontext = dependency('libavutil', version: '>=57.8.100', required: false)
+vulkan_ff_hwcontext = vulkan_ff_hwcontext.require(
+    cc.has_header_symbol('libavutil/hwcontext_vulkan.h', 'AVVulkanFramesContext',
+                         dependencies: lavu_vulkan_hwcontext) and vulkan_build.allowed()
+)
+components.set('vulkan-ff-hwcontext', vulkan_ff_hwcontext.allowed())
 
 build_deps += vulkan_headers
 

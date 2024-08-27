@@ -8,6 +8,9 @@ option('vk-proc-addr', type: 'feature', value: 'auto',
 option('vulkan-registry', type: 'string', value: '',
        description: 'Path to vulkan XML registry (for code generation)')
 
+option('vulkan-ff-hwcontext', type: 'feature', value: 'auto',
+       description: 'Vulkan FFmpeg hwcontext usability (can be included)')
+
 option('opengl', type: 'feature', value: 'auto',
        description: 'OpenGL-based renderer')
 
