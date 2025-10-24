@@ -13,7 +13,7 @@ int main()
         REQUIRE_CMP(hdr, ==, pl_color_transfer_is_hdr(trc), "d");
         REQUIRE_CMP(pl_color_transfer_nominal_peak(trc), >=, 1.0, "f");
 
-        if (trc == PL_COLOR_TRC_LINEAR)
+        if (trc == PL_COLOR_TRC_LINEAR || trc == PL_COLOR_TRC_LINEAR_REL)
             continue;
 
         // Test round trip

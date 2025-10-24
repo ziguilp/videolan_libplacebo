@@ -287,7 +287,8 @@ const char *const pl_color_transfer_names[PL_COLOR_TRC_COUNT] = {
     [PL_COLOR_TRC_UNKNOWN]      = "Auto (unknown SDR)",
     [PL_COLOR_TRC_BT_1886]      = "ITU-R Rec. BT.1886 (CRT emulation + OOTF)",
     [PL_COLOR_TRC_SRGB]         = "IEC 61966-2-4 sRGB (CRT emulation)",
-    [PL_COLOR_TRC_LINEAR]       = "Linear light content",
+    [PL_COLOR_TRC_LINEAR_REL]   = "Linear light with relative scaling",
+    [PL_COLOR_TRC_LINEAR_ABS]   = "Linear light with absolute scaling",
     [PL_COLOR_TRC_GAMMA18]      = "Pure power gamma 1.8",
     [PL_COLOR_TRC_GAMMA20]      = "Pure power gamma 2.0",
     [PL_COLOR_TRC_GAMMA22]      = "Pure power gamma 2.2",
@@ -318,6 +319,7 @@ float pl_color_transfer_nominal_peak(enum pl_color_transfer trc)
     case PL_COLOR_TRC_UNKNOWN:
     case PL_COLOR_TRC_BT_1886:
     case PL_COLOR_TRC_SRGB:
+    case PL_COLOR_TRC_LINEAR_REL:
     case PL_COLOR_TRC_LINEAR:
     case PL_COLOR_TRC_GAMMA18:
     case PL_COLOR_TRC_GAMMA20:
@@ -516,6 +518,7 @@ bool pl_color_space_is_black_scaled(const struct pl_color_space *csp)
     switch (csp->transfer) {
     case PL_COLOR_TRC_UNKNOWN:
     case PL_COLOR_TRC_SRGB:
+    case PL_COLOR_TRC_LINEAR_REL:
     case PL_COLOR_TRC_LINEAR:
     case PL_COLOR_TRC_GAMMA18:
     case PL_COLOR_TRC_GAMMA20:
@@ -624,6 +627,8 @@ void pl_color_linearize(const struct pl_color_space *csp, float color[3])
         MAP3(X >= SLOG_Q ? (powf(10, (X - SLOG_C) / SLOG_A) - SLOG_B) / SLOG_K2
                          : (X - SLOG_Q) / SLOG_P);
         goto scale_out;
+    case PL_COLOR_TRC_LINEAR_REL:
+        goto scale_out;
     case PL_COLOR_TRC_LINEAR:
     case PL_COLOR_TRC_COUNT:
         break;
@@ -710,6 +715,8 @@ void pl_color_delinearize(const struct pl_color_space *csp, float color[3])
     case PL_COLOR_TRC_S_LOG2:
         MAP3(X >= 0 ? SLOG_A * log10f(SLOG_B * X + SLOG_C)
                     : SLOG_P * X + SLOG_Q);
+        return;
+    case PL_COLOR_TRC_LINEAR_REL:
         return;
     case PL_COLOR_TRC_LINEAR:
     case PL_COLOR_TRC_COUNT:
@@ -898,6 +905,7 @@ static void infer_both_ref(struct pl_color_space *space,
             // ProPhotoRGB and sRGB are both piecewise with linear slope
             space->transfer = PL_COLOR_TRC_SRGB;
             break;
+        case PL_COLOR_TRC_LINEAR_REL:
         case PL_COLOR_TRC_LINEAR:
         case PL_COLOR_TRC_GAMMA18:
         case PL_COLOR_TRC_GAMMA20:
