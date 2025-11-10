@@ -236,7 +236,9 @@ enum pl_color_transfer {
     // Standard dynamic range:
     PL_COLOR_TRC_BT_1886,       // ITU-R Rec. BT.1886 (CRT emulation + OOTF)
     PL_COLOR_TRC_SRGB,          // IEC 61966-2-4 sRGB (CRT emulation)
-    PL_COLOR_TRC_LINEAR,        // Linear light content
+    PL_COLOR_TRC_LINEAR_REL,    // Linear light with relative scaling (i.e. 0.0 is monitor black)
+    PL_COLOR_TRC_LINEAR_ABS,    // Linear light with absolute scaling (i.e. 0.0 is absolute black)
+    PL_COLOR_TRC_LINEAR = PL_COLOR_TRC_LINEAR_ABS, // Linear light content
     PL_COLOR_TRC_GAMMA18,       // Pure power gamma 1.8
     PL_COLOR_TRC_GAMMA20,       // Pure power gamma 2.0
     PL_COLOR_TRC_GAMMA22,       // Pure power gamma 2.2
