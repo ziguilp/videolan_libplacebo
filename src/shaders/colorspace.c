@@ -700,7 +700,9 @@ void pl_shader_linearize(pl_shader sh, const struct pl_color_space *csp)
              "    lessThanEqual(vec3(%f), color.rgb));                    \n",
              SLOG_Q, SLOG_P, SLOG_C, SLOG_A, SLOG_B, SLOG_K2, SLOG_Q);
         return;
-    case PL_COLOR_TRC_LINEAR:
+    case PL_COLOR_TRC_LINEAR_REL:
+        goto scale_out;
+    case PL_COLOR_TRC_LINEAR_ABS:
     case PL_COLOR_TRC_COUNT:
         break;
     }
@@ -828,7 +830,9 @@ void pl_shader_delinearize(pl_shader sh, const struct pl_color_space *csp)
              "                lessThanEqual(vec3(0.0), color.rgb));           \n",
              SLOG_P, SLOG_Q, SLOG_A / M_LN10, SLOG_K2, SLOG_B, SLOG_C);
         return;
-    case PL_COLOR_TRC_LINEAR:
+    case PL_COLOR_TRC_LINEAR_REL:
+        return;
+    case PL_COLOR_TRC_LINEAR_ABS:
     case PL_COLOR_TRC_COUNT:
         break;
     }
