@@ -81,7 +81,7 @@ static bool map_color_space(VkColorSpaceKHR space, struct pl_color_space *out)
     case VK_COLOR_SPACE_DISPLAY_P3_LINEAR_EXT:
         *out = (struct pl_color_space) {
             .primaries = PL_COLOR_PRIM_DISPLAY_P3,
-            .transfer  = PL_COLOR_TRC_LINEAR,
+            .transfer  = PL_COLOR_TRC_LINEAR_REL,
         };
         return true;
     case VK_COLOR_SPACE_DCI_P3_NONLINEAR_EXT:
@@ -98,13 +98,13 @@ static bool map_color_space(VkColorSpaceKHR space, struct pl_color_space *out)
     case VK_COLOR_SPACE_BT709_LINEAR_EXT:
         *out = (struct pl_color_space) {
             .primaries = PL_COLOR_PRIM_BT_709,
-            .transfer  = PL_COLOR_TRC_LINEAR,
+            .transfer  = PL_COLOR_TRC_LINEAR_REL,
         };
         return true;
     case VK_COLOR_SPACE_BT2020_LINEAR_EXT:
         *out = (struct pl_color_space) {
             .primaries = PL_COLOR_PRIM_BT_2020,
-            .transfer  = PL_COLOR_TRC_LINEAR,
+            .transfer  = PL_COLOR_TRC_LINEAR_REL,
         };
         return true;
     case VK_COLOR_SPACE_HDR10_ST2084_EXT:
@@ -125,7 +125,7 @@ static bool map_color_space(VkColorSpaceKHR space, struct pl_color_space *out)
     case VK_COLOR_SPACE_ADOBERGB_LINEAR_EXT:
         *out = (struct pl_color_space) {
             .primaries = PL_COLOR_PRIM_ADOBE,
-            .transfer  = PL_COLOR_TRC_LINEAR,
+            .transfer  = PL_COLOR_TRC_LINEAR_REL,
         };
         return true;
     case VK_COLOR_SPACE_ADOBERGB_NONLINEAR_EXT:
