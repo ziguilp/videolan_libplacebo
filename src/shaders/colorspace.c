@@ -1616,8 +1616,10 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
 
     pl_color_space_infer_map(&src, &dst);
     if (pl_color_space_equal(&src, &dst)) {
-        if (args->prelinearized)
+        if (args->prelinearized && !args->postlinearized)
             pl_shader_delinearize(sh, &dst);
+        else if (args->postlinearized && !args->prelinearized)
+            pl_shader_linearize(sh, &dst);
         return;
     }
 
@@ -2008,7 +2010,8 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
     }
 
 done:
-    pl_shader_delinearize(sh, &dst);
+    if (!args->postlinearized)
+        pl_shader_delinearize(sh, &dst);
     GLSL("}\n");
 }
 
