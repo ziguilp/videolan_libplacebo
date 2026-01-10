@@ -270,6 +270,7 @@ struct img {
     // The current effective colorspace
     struct pl_color_repr repr;
     struct pl_color_space color;
+    bool linearized; // colors were passed through pl_shader_linearize()
     int comps;
 };
 
@@ -561,6 +562,22 @@ static pl_shader img_sh(struct pass_state *pass, struct img *img)
 
     img->tex = NULL;
     return img->sh;
+}
+
+static void img_linearize(pl_shader sh, struct img *img)
+{
+    if (!img->linearized) {
+        pl_shader_linearize(sh, &img->color);
+        img->linearized = true;
+    }
+}
+
+static void img_delinearize(pl_shader sh, struct img *img)
+{
+    if (img->linearized) {
+        pl_shader_delinearize(sh, &img->color);
+        img->linearized = false;
+    }
 }
 
 enum sampler_type {
@@ -964,8 +981,6 @@ static void draw_overlays(struct pass_state *pass, pl_tex fbo,
 
         sh->output = PL_SHADER_SIG_COLOR;
         pl_shader_decode_color(sh, &ol.repr, NULL);
-        if (target->icc)
-            color.transfer = PL_COLOR_TRC_LINEAR;
         // Copy overlay color to infer it only if matching with the target video
         struct pl_color_space ol_color = ol.color;
         struct pl_color_space target_color = pass->target.color;
@@ -976,9 +991,14 @@ static void draw_overlays(struct pass_state *pass, pl_tex fbo,
                 .src   = ol_color,
                 .dst   = color,
                 .state = &rr->tone_map_state,
+                .postlinearized = target->icc,
             ));
         } else {
-            pl_shader_color_map_ex(sh, &osd_params, pl_color_map_args(ol.color, color));
+            pl_shader_color_map_ex(sh, &osd_params, pl_color_map_args(
+                .src = ol.color,
+                .dst = color,
+                .postlinearized = target->icc,
+            ));
         }
         if (target->icc)
             pl_icc_encode(sh, target->icc, &rr->icc_state[ICC_TARGET]);
@@ -1931,10 +1951,8 @@ static bool pass_read_image(struct pass_state *pass)
     }
 
     if (needs_conversion) {
-        if (pass->img.repr.sys == PL_COLOR_SYSTEM_XYZ) {
-            pl_shader_linearize(sh, &pass->img.color);
-            pass->img.color.transfer = PL_COLOR_TRC_LINEAR;
-        }
+        if (pass->img.repr.sys == PL_COLOR_SYSTEM_XYZ)
+            img_linearize(sh, &pass->img);
         pl_shader_decode_color(sh, &pass->img.repr, params->color_adjustment);
     }
 
@@ -2035,17 +2053,11 @@ static bool pass_scale_main(struct pass_state *pass)
     if (pl_color_space_is_hdr(&img->color))
         use_sigmoid = use_linear = false;
 
-    if (!(use_linear || use_sigmoid) && img->color.transfer == PL_COLOR_TRC_LINEAR) {
-        img->color.transfer = image->color.transfer;
-        if (image->color.transfer == PL_COLOR_TRC_LINEAR)
-            img->color.transfer = PL_COLOR_TRC_GAMMA22; // arbitrary fallback
-        pl_shader_delinearize(img_sh(pass, img), &img->color);
-    }
-
     if (use_linear || use_sigmoid) {
-        pl_shader_linearize(img_sh(pass, img), &img->color);
-        img->color.transfer = PL_COLOR_TRC_LINEAR;
+        img_linearize(img_sh(pass, img), img);
         pass_hook(pass, img, PL_HOOK_LINEAR);
+    } else {
+        img_delinearize(img_sh(pass, img), img);
     }
 
     if (use_sigmoid) {
@@ -2158,28 +2170,15 @@ static void pass_convert_colors(struct pass_state *pass)
     struct img *img = &pass->img;
     pl_shader sh = img_sh(pass, img);
 
-    bool prelinearized = false;
+    bool postlinearized = false;
     bool need_conversion = true;
     assert(image->color.primaries == img->color.primaries);
-    if (img->color.transfer == PL_COLOR_TRC_LINEAR) {
-        if (img->repr.alpha == PL_ALPHA_PREMULTIPLIED) {
-            // Very annoying edge case: since prelinerization happens with
-            // premultiplied alpha, but color mapping happens with independent
-            // alpha, we need to go back to non-linear representation *before*
-            // alpha mode conversion, to avoid distortion
-            img->color.transfer = image->color.transfer;
-            pl_shader_delinearize(sh, &img->color);
-        } else {
-            prelinearized = true;
-        }
-    } else if (img->color.transfer != image->color.transfer) {
-        if (image->color.transfer == PL_COLOR_TRC_LINEAR) {
-            // Another annoying edge case: if the input is linear light, but we
-            // decide to un-linearize it for scaling purposes, we need to
-            // re-linearize before passing it into `pl_shader_color_map`
-            pl_shader_linearize(sh, &img->color);
-            img->color.transfer = PL_COLOR_TRC_LINEAR;
-        }
+    if (img->linearized && img->repr.alpha == PL_ALPHA_PREMULTIPLIED) {
+        // Very annoying edge case: since prelinerization happens with
+        // premultiplied alpha, but color mapping happens with independent
+        // alpha, we need to go back to non-linear representation *before*
+        // alpha mode conversion, to avoid distortion
+        img_delinearize(sh, img);
     }
 
     // Do all processing in independent alpha, to avoid nonlinear distortions
@@ -2203,12 +2202,7 @@ static void pass_convert_colors(struct pass_state *pass)
             need_conversion = false; // conversion LUT the highest priority
             break;
         case PL_LUT_NORMALIZED:
-            if (!prelinearized) {
-                // PL_LUT_NORMALIZED wants linear input data
-                pl_shader_linearize(sh, &img->color);
-                img->color.transfer = PL_COLOR_TRC_LINEAR;
-                prelinearized = true;
-            }
+            postlinearized = true; // PL_LUT_NORMALIZED wants linear input data
             pl_color_space_merge(&lut_in, &img->color);
             pl_color_space_merge(&lut_out, &img->color);
             break;
@@ -2217,7 +2211,8 @@ static void pass_convert_colors(struct pass_state *pass)
         pl_shader_color_map_ex(sh, params->color_map_params, pl_color_map_args(
             .src = image->color,
             .dst = lut_in,
-            .prelinearized = prelinearized,
+            .prelinearized = img->linearized,
+            .postlinearized = postlinearized,
         ));
 
         if (params->lut_type == PL_LUT_NORMALIZED) {
@@ -2241,10 +2236,6 @@ static void pass_convert_colors(struct pass_state *pass)
     }
 
     if (need_conversion) {
-        struct pl_color_space target_csp = target->color;
-        if (target->icc)
-            target_csp.transfer = PL_COLOR_TRC_LINEAR;
-
         if (pass->need_peak_fbo && !img_tex(pass, img))
             return;
 
@@ -2255,10 +2246,12 @@ static void pass_convert_colors(struct pass_state *pass)
         // current -> target
         pl_shader_color_map_ex(sh, params->color_map_params, pl_color_map_args(
             .src           = image->color,
-            .dst           = target_csp,
-            .prelinearized = prelinearized,
+            .dst           = target->color,
+            .prelinearized = img->linearized,
             .state         = &rr->tone_map_state,
             .feature_map   = feature_map,
+            // ICC profile expects linear input
+            .postlinearized = target->icc,
         ));
 
         if (target->icc)
