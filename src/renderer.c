@@ -1545,6 +1545,49 @@ static bool want_merge(struct pass_state *pass,
     return false;
 }
 
+static pl_rect2df compute_ref_rc(const struct pass_state *pass,
+                                 const struct plane_state planes[4],
+                                 int num_planes)
+{
+    const struct pl_render_params *params = pass->params;
+    const struct plane_state *ref = &planes[pass->src_ref];
+
+    if (!params->adaptive_plane_merge_resolution)
+        return ref->img.rect;
+
+    const struct plane_state *chroma = NULL;
+    for (int i = 0; i < num_planes; i++) {
+        if (planes[i].type == PLANE_CHROMA) {
+            chroma = &planes[i];
+            break;
+        }
+    }
+
+    // Consider only width when deciding the merge resolution, this targets the
+    // common case of 4:2:0 content.
+    if (chroma) {
+        // This should not happen in practice, but in case chroma is bigger than
+        // luma, consider luma resolution.
+        if (pl_rect_w(chroma->img.rect) > pl_rect_w(ref->img.rect))
+            chroma = ref;
+
+        // Merge at chroma resolution to avoid up/downscaling chroma. We don't
+        // scale directly to target resolution to avoid scaling luma alone to
+        // low resolution. This allows us to do linear downscaling at least for
+        // some of the scaling factor.
+        if (pl_rect_w(chroma->img.rect) >= pl_rect_w(pass->target.crop))
+            return chroma->img.rect;
+
+        // If the target is in between chroma and luma, scale both independently
+        // to the target resolution.
+        if (pl_rect_w(pass->target.crop) <= pl_rect_w(ref->img.rect))
+            return pass->target.crop;
+    }
+
+    // Traditional merge at luma resolution, if no chroma plane or if upscaling.
+    return ref->img.rect;
+}
+
 // This scales and merges all of the source images, and initializes pass->img.
 static bool pass_read_image(struct pass_state *pass)
 {
@@ -1794,7 +1837,7 @@ static bool pass_read_image(struct pass_state *pass)
     // For quality reasons, explicitly drop subpixel offsets from the ref rect
     // and re-add them as part of `pass->img.rect`, always rounding towards 0.
     // Additionally, drop anamorphic subpixel mismatches.
-    const pl_rect2df ref_rc = ref->img.rect;
+    const pl_rect2df ref_rc = compute_ref_rc(pass, planes, image->num_planes);
     pl_rect2d ref_rounded;
     ref_rounded.x0 = truncf(ref_rc.x0);
     ref_rounded.y0 = truncf(ref_rc.y0);

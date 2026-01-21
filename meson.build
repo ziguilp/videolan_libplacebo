@@ -12,6 +12,7 @@ project('libplacebo', ['c', 'cpp'],
     7,
     # API version
     {
+      '361': 'add pl_render_params.adaptive_plane_merge_resolution',
       '360': 'add pl_d3d11_swapchain_params.{alpha,color}_bits',
       '359': 'add pl_vulkan_swapchain_params.{alpha,color}_bits',
       '358': 'add PL_COLOR_SYSTEM_YCGCO_{RE,RO}',
