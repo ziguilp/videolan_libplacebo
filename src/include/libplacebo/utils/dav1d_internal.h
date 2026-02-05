@@ -141,7 +141,7 @@ PL_DAV1D_API enum pl_color_transfer pl_transfer_from_dav1d(enum Dav1dTransferCha
     case DAV1D_TRC_BT470BG:         return PL_COLOR_TRC_GAMMA28;
     case DAV1D_TRC_BT601:           return PL_COLOR_TRC_BT_1886; // EOTF != OETF
     case DAV1D_TRC_SMPTE240:        return PL_COLOR_TRC_BT_1886; // EOTF != OETF
-    case DAV1D_TRC_LINEAR:          return PL_COLOR_TRC_LINEAR;
+    case DAV1D_TRC_LINEAR:          return PL_COLOR_TRC_LINEAR_ABS;
     case DAV1D_TRC_LOG100:          return PL_COLOR_TRC_UNKNOWN; // missing
     case DAV1D_TRC_LOG100_SQRT10:   return PL_COLOR_TRC_UNKNOWN; // missing
     case DAV1D_TRC_IEC61966:        return PL_COLOR_TRC_BT_1886; // EOTF != OETF
@@ -164,7 +164,8 @@ PL_DAV1D_API enum Dav1dTransferCharacteristics pl_transfer_to_dav1d(enum pl_colo
     case PL_COLOR_TRC_UNKNOWN:      return DAV1D_TRC_UNKNOWN;
     case PL_COLOR_TRC_BT_1886:      return DAV1D_TRC_BT709;       // EOTF != OETF
     case PL_COLOR_TRC_SRGB:         return DAV1D_TRC_SRGB;
-    case PL_COLOR_TRC_LINEAR:       return DAV1D_TRC_LINEAR;
+    case PL_COLOR_TRC_LINEAR_ABS:   return DAV1D_TRC_LINEAR;
+    case PL_COLOR_TRC_LINEAR_REL:   return DAV1D_TRC_UNKNOWN; // missing
     case PL_COLOR_TRC_GAMMA18:      return DAV1D_TRC_UNKNOWN; // missing
     case PL_COLOR_TRC_GAMMA20:      return DAV1D_TRC_UNKNOWN; // missing
     case PL_COLOR_TRC_GAMMA22:      return DAV1D_TRC_BT470M;

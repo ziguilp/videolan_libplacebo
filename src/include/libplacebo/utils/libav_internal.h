@@ -201,7 +201,7 @@ PL_LIBAV_API enum pl_color_transfer pl_transfer_from_av(enum AVColorTransferChar
     case AVCOL_TRC_GAMMA28:         return PL_COLOR_TRC_GAMMA28;
     case AVCOL_TRC_SMPTE170M:       return PL_COLOR_TRC_BT_1886; // EOTF != OETF
     case AVCOL_TRC_SMPTE240M:       return PL_COLOR_TRC_BT_1886; // EOTF != OETF
-    case AVCOL_TRC_LINEAR:          return PL_COLOR_TRC_LINEAR;
+    case AVCOL_TRC_LINEAR:          return PL_COLOR_TRC_LINEAR_ABS;
     case AVCOL_TRC_LOG:             return PL_COLOR_TRC_UNKNOWN; // missing
     case AVCOL_TRC_LOG_SQRT:        return PL_COLOR_TRC_UNKNOWN; // missing
     case AVCOL_TRC_IEC61966_2_4:    return PL_COLOR_TRC_BT_1886; // EOTF != OETF
@@ -228,7 +228,8 @@ PL_LIBAV_API enum AVColorTransferCharacteristic pl_transfer_to_av(enum pl_color_
     case PL_COLOR_TRC_UNKNOWN:      return AVCOL_TRC_UNSPECIFIED;
     case PL_COLOR_TRC_BT_1886:      return AVCOL_TRC_BT709;       // EOTF != OETF
     case PL_COLOR_TRC_SRGB:         return AVCOL_TRC_IEC61966_2_1;
-    case PL_COLOR_TRC_LINEAR:       return AVCOL_TRC_LINEAR;
+    case PL_COLOR_TRC_LINEAR_ABS:   return AVCOL_TRC_LINEAR;
+    case PL_COLOR_TRC_LINEAR_REL:   return AVCOL_TRC_UNSPECIFIED; // missing
     case PL_COLOR_TRC_GAMMA18:      return AVCOL_TRC_UNSPECIFIED; // missing
     case PL_COLOR_TRC_GAMMA20:      return AVCOL_TRC_UNSPECIFIED; // missing
     case PL_COLOR_TRC_GAMMA22:      return AVCOL_TRC_GAMMA22;

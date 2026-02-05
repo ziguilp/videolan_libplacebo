@@ -2035,9 +2035,9 @@ static bool pass_scale_main(struct pass_state *pass)
     if (pl_color_space_is_hdr(&img->color))
         use_sigmoid = use_linear = false;
 
-    if (!(use_linear || use_sigmoid) && img->color.transfer == PL_COLOR_TRC_LINEAR) {
+    if (!(use_linear || use_sigmoid) && pl_color_transfer_is_linear(img->color.transfer)) {
         img->color.transfer = image->color.transfer;
-        if (image->color.transfer == PL_COLOR_TRC_LINEAR)
+        if (pl_color_transfer_is_linear(image->color.transfer))
             img->color.transfer = PL_COLOR_TRC_GAMMA22; // arbitrary fallback
         pl_shader_delinearize(img_sh(pass, img), &img->color);
     }
@@ -2161,7 +2161,7 @@ static void pass_convert_colors(struct pass_state *pass)
     bool prelinearized = false;
     bool need_conversion = true;
     assert(image->color.primaries == img->color.primaries);
-    if (img->color.transfer == PL_COLOR_TRC_LINEAR) {
+    if (pl_color_transfer_is_linear(img->color.transfer)) {
         if (img->repr.alpha == PL_ALPHA_PREMULTIPLIED) {
             // Very annoying edge case: since prelinerization happens with
             // premultiplied alpha, but color mapping happens with independent
@@ -2173,7 +2173,7 @@ static void pass_convert_colors(struct pass_state *pass)
             prelinearized = true;
         }
     } else if (img->color.transfer != image->color.transfer) {
-        if (image->color.transfer == PL_COLOR_TRC_LINEAR) {
+        if (pl_color_transfer_is_linear(image->color.transfer)) {
             // Another annoying edge case: if the input is linear light, but we
             // decide to un-linearize it for scaling purposes, we need to
             // re-linearize before passing it into `pl_shader_color_map`
