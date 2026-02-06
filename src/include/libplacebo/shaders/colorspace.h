@@ -338,9 +338,9 @@ struct pl_color_map_args {
     struct pl_color_space src;
     struct pl_color_space dst;
 
-    // If true, the logic will assume the input has already been linearized by
-    // the caller (e.g. as part of a previous linear light scaling operation).
+    // If true, skip input/output (de)linearize operation, respectively
     bool prelinearized;
+    bool postlinearized;
 
     // Object to be used to store generated LUTs. Note that this is the same
     // state object used by `pl_shader_detect_peak`, and if that function has

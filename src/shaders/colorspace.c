@@ -591,9 +591,6 @@ void pl_shader_linearize(pl_shader sh, const struct pl_color_space *csp)
     if (!sh_require(sh, PL_SHADER_SIG_COLOR, 0, 0))
         return;
 
-    if (csp->transfer == PL_COLOR_TRC_LINEAR)
-        return;
-
     float csp_min, csp_max;
     pl_color_space_nominal_luma_ex(pl_nominal_luma_params(
         .color      = csp,
@@ -612,6 +609,8 @@ void pl_shader_linearize(pl_shader sh, const struct pl_color_space *csp)
          "color.rgb = max(color.rgb, 0.0); \n");
 
     switch (csp->transfer) {
+    case PL_COLOR_TRC_LINEAR:
+        goto scale_out;
     case PL_COLOR_TRC_SRGB:
         GLSL("color.rgb = mix(color.rgb * vec3(1.0/12.92),               \n"
              "                pow((color.rgb + vec3(0.055))/vec3(1.055), \n"
@@ -700,7 +699,6 @@ void pl_shader_linearize(pl_shader sh, const struct pl_color_space *csp)
              "    lessThanEqual(vec3(%f), color.rgb));                    \n",
              SLOG_Q, SLOG_P, SLOG_C, SLOG_A, SLOG_B, SLOG_K2, SLOG_Q);
         return;
-    case PL_COLOR_TRC_LINEAR:
     case PL_COLOR_TRC_COUNT:
         break;
     }
@@ -717,9 +715,6 @@ scale_out:
 void pl_shader_delinearize(pl_shader sh, const struct pl_color_space *csp)
 {
     if (!sh_require(sh, PL_SHADER_SIG_COLOR, 0, 0))
-        return;
-
-    if (csp->transfer == PL_COLOR_TRC_LINEAR)
         return;
 
     float csp_min, csp_max;
@@ -744,6 +739,8 @@ void pl_shader_delinearize(pl_shader sh, const struct pl_color_space *csp)
     GLSL("color.rgb = max(color.rgb, 0.0); \n");
 
     switch (csp->transfer) {
+    case PL_COLOR_TRC_LINEAR:
+        return;
     case PL_COLOR_TRC_SRGB:
         GLSL("color.rgb = mix(color.rgb * vec3(12.92),                        \n"
              "                vec3(1.055) * pow(color.rgb, vec3(1.0/2.4))     \n"
@@ -828,7 +825,6 @@ void pl_shader_delinearize(pl_shader sh, const struct pl_color_space *csp)
              "                lessThanEqual(vec3(0.0), color.rgb));           \n",
              SLOG_P, SLOG_Q, SLOG_A / M_LN10, SLOG_K2, SLOG_B, SLOG_C);
         return;
-    case PL_COLOR_TRC_LINEAR:
     case PL_COLOR_TRC_COUNT:
         break;
     }
@@ -1616,8 +1612,10 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
 
     pl_color_space_infer_map(&src, &dst);
     if (pl_color_space_equal(&src, &dst)) {
-        if (args->prelinearized)
+        if (args->prelinearized && !args->postlinearized)
             pl_shader_delinearize(sh, &dst);
+        else if (args->postlinearized && !args->prelinearized)
+            pl_shader_linearize(sh, &dst);
         return;
     }
 
@@ -2008,7 +2006,8 @@ void pl_shader_color_map_ex(pl_shader sh, const struct pl_color_map_params *para
     }
 
 done:
-    pl_shader_delinearize(sh, &dst);
+    if (!args->postlinearized)
+        pl_shader_delinearize(sh, &dst);
     GLSL("}\n");
 }
 
