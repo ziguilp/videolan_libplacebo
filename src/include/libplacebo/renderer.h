@@ -322,6 +322,12 @@ struct pl_render_params {
     // Forces correction of subpixel offsets (using the configured `upscaler`).
     bool correct_subpixel_offsets;
 
+    // Instead of always merging at luma resolution, the renderer may choose
+    // chroma or target resolution when downscaling to reduce unnecessary
+    // chroma resampling and improve performance. Setting this option may
+    // disable some features like linear downscaling.
+    bool adaptive_plane_merge_resolution;
+
     // Forces the use of dithering, even when rendering to 16-bit FBOs. This is
     // generally pretty pointless because most 16-bit FBOs have high enough
     // depth that rounding errors are below the human perception threshold,
