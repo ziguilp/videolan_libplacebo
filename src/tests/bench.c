@@ -522,7 +522,7 @@ static struct bench_entry bench_entries[] = {
     {"dither_white",         BENCH_SH(bench_dither_white),       false},
     {"dither_ordered_fixed", BENCH_SH(bench_dither_ordered_fix), false},
     {"hdr_peakdetect",       BENCH_SH(bench_hdr_peak),           true},
-    {"hdr_peakdetect_hq",    BENCH_SH(bench_hdr_peak_hq),       true},
+    {"hdr_peakdetect_hq",    BENCH_SH(bench_hdr_peak_hq),        true},
     {"hdr_lut",              BENCH_SH(bench_hdr_lut),            false},
     {"hdr_clip",             BENCH_SH(bench_hdr_clip),           false},
     {"av1_grain",            BENCH_SH(bench_av1_grain),          false},
