@@ -501,6 +501,15 @@ struct bench_entry {
     bool selected;
 };
 
+static void print_help(void)
+{
+    printf("Usage: bench [OPTIONS] [BENCHMARK...]\n");
+    printf("\nOptions:\n");
+    printf("  -l, --list    List available benchmarks\n");
+    printf("  --help        Show this help message\n");
+    printf("\nIf no benchmarks are specified, all benchmarks are run.\n");
+}
+
 static struct bench_entry bench_entries[] = {
     {"tex_download",         BENCH_TEX(bench_download),          false},
     {"tex_download_async",   BENCH_TEX(bench_download_async),    false},
@@ -537,33 +546,28 @@ int main(int argc, char *argv[])
     setbuf(stdout, NULL);
     setbuf(stderr, NULL);
 
-    // Read program args
-    
-    // Handle --list / -l
+    // Parse program args
+    bool has_filter = false;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--list") == 0 || strcmp(argv[i], "-l") == 0) {
+        const char *arg = argv[i];
+        if (strcmp(arg, "--help") == 0) {
+            print_help();
+            return 0;
+        } else if (strcmp(arg, "--list") == 0 || strcmp(arg, "-l") == 0) {
             for (int j = 0; j < PL_ARRAY_SIZE(bench_entries); j++)
                 printf("%s\n", bench_entries[j].name);
             return 0;
+        } else if (arg[0] == '-') {
+            fprintf(stderr, "Unrecognized argument: %s\n", arg);
+            print_help();
+            return 1;
+        } else {
+            has_filter = true;
+            for (int j = 0; j < PL_ARRAY_SIZE(bench_entries); j++) {
+                if (strcmp(arg, bench_entries[j].name) == 0)
+                    bench_entries[j].selected = true;
+            }
         }
-    }
-
-    // Handle selected benchmarks
-    bool has_filter = false;
-    for (int i = 1; i < argc; i++) {
-        if (argv[i][0] == '-') // Ignore benchmark executable program flags (i.e., --list)
-            continue;
-        has_filter = true; // The user has specified a specific benchmark, they do not want all benchmarks ran
-        for (int j = 0; j < PL_ARRAY_SIZE(bench_entries); j++) {
-            if (strcmp(argv[i], bench_entries[j].name) == 0)
-                bench_entries[j].selected = true;
-        }
-    }
-
-    // User has not specific a specific benchmark, run all
-    if (!has_filter) {
-        for (int j = 0; j < PL_ARRAY_SIZE(bench_entries); j++)
-            bench_entries[j].selected = true;
     }
 
     pl_log log = pl_log_create(PL_API_VER, pl_log_params(
@@ -585,7 +589,7 @@ int main(int argc, char *argv[])
     int num_run = 0;
     for (int i = 0; i < PL_ARRAY_SIZE(bench_entries); i++) {
         struct bench_entry *entry = &bench_entries[i];
-        if (!entry->selected)
+        if (has_filter && !entry->selected)
             continue;
         if (entry->requires_compute && !vk->gpu->glsl.compute)
             continue;
