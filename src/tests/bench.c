@@ -593,9 +593,8 @@ int main(int argc, char *argv[])
         num_run++;
     }
 
-    if (!num_run) {
+    if (!num_run)
         printf("No benchmarks matched the filter.\n");
-    }
 
     pl_vulkan_destroy(&vk);
     pl_log_destroy(&log);
