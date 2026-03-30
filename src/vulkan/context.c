@@ -492,19 +492,6 @@ static VkBool32 VKAPI_PTR vk_dbg_utils_cb(VkDebugUtilsMessageSeverityFlagBitsEXT
             return false;
         break;
 
-    case 0xf6a37cfa: // VUID-vkGetImageSubresourceLayout-format-04461
-        // Work around https://github.com/KhronosGroup/Vulkan-Docs/issues/2109
-        return false;
-
-    case 0x54023d1d: // VUID-VkDescriptorSetLayoutCreateInfo-flags-00281
-        // Work around https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/9542
-        return false;
-
-    case 0x8d2176ff: // VUID-VkCopyMemoryToImageInfo-dstImageLayout-09060
-    case 0xa662049a: // VUID-VkHostImageLayoutTransitionInfo-newLayout-09057
-        // Work around https://github.com/KhronosGroup/Vulkan-ValidationLayers/issues/10241
-        return false;
-
     case 0x2d90c7c0: // VUID-VkSwapchainPresentModesCreateInfoKHR-pPresentModes-07763
     case 0x76cf26e9: // VUID-VkSwapchainPresentModesCreateInfoEXT-pPresentModes-07763
         // Work around https://gitlab.freedesktop.org/mesa/mesa/-/issues/14622
