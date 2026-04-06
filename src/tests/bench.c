@@ -453,6 +453,9 @@ static void bench_reshape_mmr(pl_shader sh, pl_shader_obj *state, pl_tex src)
     pl_shader_dovi_reshape(sh, &dovi_meta); // this includes MMR
 }
 
+#define BENCH_SH(fn)  &(struct bench) { .run_sh = fn }
+#define BENCH_TEX(fn) &(struct bench) { .run_tex = fn }
+
 static float data[WIDTH * HEIGHT * COMPS + 8192];
 
 static void bench_download(pl_gpu gpu, pl_tex tex)
@@ -491,10 +494,81 @@ static void bench_upload_async(pl_gpu gpu, pl_tex tex)
     )));
 }
 
-int main()
+struct bench_entry {
+    const char *name;
+    const struct bench *bench;
+    bool requires_compute;
+    bool selected;
+};
+
+static void print_help(void)
+{
+    printf("Usage: bench [OPTIONS] [BENCHMARK...]\n");
+    printf("\nOptions:\n");
+    printf("  -l, --list    List available benchmarks\n");
+    printf("  --help        Show this help message\n");
+    printf("\nIf no benchmarks are specified, all benchmarks are run.\n");
+}
+
+static struct bench_entry bench_entries[] = {
+    {"tex_download",         BENCH_TEX(bench_download),          false},
+    {"tex_download_async",   BENCH_TEX(bench_download_async),    false},
+    {"tex_upload",           BENCH_TEX(bench_upload),            false},
+    {"tex_upload_async",     BENCH_TEX(bench_upload_async),      false},
+    {"bilinear",             BENCH_SH(bench_bilinear),           false},
+    {"bicubic",              BENCH_SH(bench_bicubic),            false},
+    {"hermite",              BENCH_SH(bench_hermite),            false},
+    {"gaussian",             BENCH_SH(bench_gaussian),           false},
+    {"deband",               BENCH_SH(bench_deband),             false},
+    {"deband_heavy",         BENCH_SH(bench_deband_heavy),       false},
+    {"weave",                BENCH_SH(bench_weave),              false},
+    {"bob",                  BENCH_SH(bench_bob),                false},
+    {"yadif",                BENCH_SH(bench_yadif),              false},
+    {"bwdif",                BENCH_SH(bench_bwdif),              false},
+    {"polar",                BENCH_SH(bench_polar),              false},
+    {"polar_nocompute",      BENCH_SH(bench_polar_nocompute),    true},
+    {"dither_blue",          BENCH_SH(bench_dither_blue),        false},
+    {"dither_white",         BENCH_SH(bench_dither_white),       false},
+    {"dither_ordered_fixed", BENCH_SH(bench_dither_ordered_fix), false},
+    {"hdr_peakdetect",       BENCH_SH(bench_hdr_peak),           true},
+    {"hdr_peakdetect_hq",    BENCH_SH(bench_hdr_peak_hq),        true},
+    {"hdr_lut",              BENCH_SH(bench_hdr_lut),            false},
+    {"hdr_clip",             BENCH_SH(bench_hdr_clip),           false},
+    {"av1_grain",            BENCH_SH(bench_av1_grain),          false},
+    {"av1_grain_lap",        BENCH_SH(bench_av1_grain_lap),      false},
+    {"h274_grain",           BENCH_SH(bench_h274_grain),         false},
+    {"reshape_poly",         BENCH_SH(bench_reshape_poly),       false},
+    {"reshape_mmr",          BENCH_SH(bench_reshape_mmr),        false},
+};
+
+int main(int argc, char *argv[])
 {
     setbuf(stdout, NULL);
     setbuf(stderr, NULL);
+
+    // Parse program args
+    bool has_filter = false;
+    for (int i = 1; i < argc; i++) {
+        const char *arg = argv[i];
+        if (strcmp(arg, "--help") == 0) {
+            print_help();
+            return 0;
+        } else if (strcmp(arg, "--list") == 0 || strcmp(arg, "-l") == 0) {
+            for (int j = 0; j < PL_ARRAY_SIZE(bench_entries); j++)
+                printf("%s\n", bench_entries[j].name);
+            return 0;
+        } else if (arg[0] == '-') {
+            fprintf(stderr, "Unrecognized argument: %s\n", arg);
+            print_help();
+            return 1;
+        } else {
+            has_filter = true;
+            for (int j = 0; j < PL_ARRAY_SIZE(bench_entries); j++) {
+                if (strcmp(arg, bench_entries[j].name) == 0)
+                    bench_entries[j].selected = true;
+            }
+        }
+    }
 
     pl_log log = pl_log_create(PL_API_VER, pl_log_params(
         .log_cb     = isatty(fileno(stdout)) ? pl_log_color : pl_log_simple,
@@ -511,53 +585,20 @@ int main()
     if (!vk)
         return SKIP;
 
-#define BENCH_SH(fn)  &(struct bench) { .run_sh = fn }
-#define BENCH_TEX(fn) &(struct bench) { .run_tex = fn }
-
     printf("= Running benchmarks =\n");
-    benchmark(vk->gpu, "tex_download ptr", BENCH_TEX(bench_download));
-    benchmark(vk->gpu, "tex_download ptr async", BENCH_TEX(bench_download_async));
-    benchmark(vk->gpu, "tex_upload ptr", BENCH_TEX(bench_upload));
-    benchmark(vk->gpu, "tex_upload ptr async", BENCH_TEX(bench_upload_async));
-    benchmark(vk->gpu, "bilinear", BENCH_SH(bench_bilinear));
-    benchmark(vk->gpu, "bicubic", BENCH_SH(bench_bicubic));
-    benchmark(vk->gpu, "hermite", BENCH_SH(bench_hermite));
-    benchmark(vk->gpu, "gaussian", BENCH_SH(bench_gaussian));
-    benchmark(vk->gpu, "deband", BENCH_SH(bench_deband));
-    benchmark(vk->gpu, "deband_heavy", BENCH_SH(bench_deband_heavy));
-
-    // Deinterlacing
-    benchmark(vk->gpu, "weave", BENCH_SH(bench_weave));
-    benchmark(vk->gpu, "bob", BENCH_SH(bench_bob));
-    benchmark(vk->gpu, "yadif", BENCH_SH(bench_yadif));
-    benchmark(vk->gpu, "bwdif", BENCH_SH(bench_bwdif));
-
-    // Polar sampling
-    benchmark(vk->gpu, "polar", BENCH_SH(bench_polar));
-    if (vk->gpu->glsl.compute)
-        benchmark(vk->gpu, "polar_nocompute", BENCH_SH(bench_polar_nocompute));
-
-    // Dithering algorithms
-    benchmark(vk->gpu, "dither_blue", BENCH_SH(bench_dither_blue));
-    benchmark(vk->gpu, "dither_white", BENCH_SH(bench_dither_white));
-    benchmark(vk->gpu, "dither_ordered_fixed", BENCH_SH(bench_dither_ordered_fix));
-
-    // HDR peak detection
-    if (vk->gpu->glsl.compute) {
-        benchmark(vk->gpu, "hdr_peakdetect",    BENCH_SH(bench_hdr_peak));
-        benchmark(vk->gpu, "hdr_peakdetect_hq", BENCH_SH(bench_hdr_peak_hq));
+    int num_run = 0;
+    for (int i = 0; i < PL_ARRAY_SIZE(bench_entries); i++) {
+        struct bench_entry *entry = &bench_entries[i];
+        if (has_filter && !entry->selected)
+            continue;
+        if (entry->requires_compute && !vk->gpu->glsl.compute)
+            continue;
+        benchmark(vk->gpu, entry->name, entry->bench);
+        num_run++;
     }
 
-    // Tone mapping
-    benchmark(vk->gpu, "hdr_lut", BENCH_SH(bench_hdr_lut));
-    benchmark(vk->gpu, "hdr_clip", BENCH_SH(bench_hdr_clip));
-
-    // Misc stuff
-    benchmark(vk->gpu, "av1_grain", BENCH_SH(bench_av1_grain));
-    benchmark(vk->gpu, "av1_grain_lap", BENCH_SH(bench_av1_grain_lap));
-    benchmark(vk->gpu, "h274_grain", BENCH_SH(bench_h274_grain));
-    benchmark(vk->gpu, "reshape_poly", BENCH_SH(bench_reshape_poly));
-    benchmark(vk->gpu, "reshape_mmr", BENCH_SH(bench_reshape_mmr));
+    if (!num_run)
+        printf("No benchmarks matched the filter.\n");
 
     pl_vulkan_destroy(&vk);
     pl_log_destroy(&log);
