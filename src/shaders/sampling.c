@@ -730,7 +730,7 @@ bool pl_shader_sample_polar(pl_shader sh, const struct pl_sample_src *src,
             GLSL("base_id.y = gl_WorkGroupSize.y - 1u; \n");
 
         GLSLH("shared vec2 "$"_base; \n", in);
-        GLSL("if (gl_LocalInvocationID.xy == base_id)               \n"
+        GLSL("if (all(equal(gl_LocalInvocationID.xy, base_id)))     \n"
              "    "$"_base = base;                                  \n"
              "barrier();                                            \n"
              "ivec2 rel = ivec2(round((base - "$"_base) * size));   \n",
