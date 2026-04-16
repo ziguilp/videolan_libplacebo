@@ -3,11 +3,26 @@
 
 #include <libplacebo/swapchain.h>
 
+// Input handling
+enum button {
+    BTN_LEFT,
+    BTN_RIGHT,
+    BTN_MIDDLE,
+};
+
+enum key {
+    KEY_ESC,
+    KEY_F,
+    KEY_H,
+    KEY_COUNT
+};
+
 struct window {
     const struct window_impl *impl;
     pl_swapchain swapchain;
     pl_gpu gpu;
     bool window_lost;
+    bool key_state_before[KEY_COUNT];
 };
 
 struct window_params {
@@ -27,21 +42,11 @@ void window_destroy(struct window **win);
 // Poll/wait for window events
 void window_poll(struct window *win, bool block);
 
-// Input handling
-enum button {
-    BTN_LEFT,
-    BTN_RIGHT,
-    BTN_MIDDLE,
-};
-
-enum key {
-    KEY_ESC,
-};
-
 void window_get_cursor(const struct window *win, int *x, int *y);
 void window_get_scroll(const struct window *win, float *dx, float *dy);
 bool window_get_button(const struct window *win, enum button);
 bool window_get_key(const struct window *win, enum key);
+bool window_get_key_pressed(struct window *win, enum key);
 char *window_get_file(const struct window *win);
 bool window_toggle_fullscreen(const struct window *win, bool fullscreen);
 bool window_is_fullscreen(const struct window *win);
